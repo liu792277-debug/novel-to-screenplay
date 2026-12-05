@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""Shared compliance lexicons, rare-character checks, and quote-matching utilities for V72."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+# 1. 现实国家、地区、省市与地标核心词库（含网文常见现实代称/别称）
+REAL_COUNTRIES_AND_REGIONS = {
+    '美国', '美利坚', '漂亮国', '花旗国', '鹰酱', '华盛顿', '纽约', '洛杉矶', '旧金山', '芝加哥', '拉斯维加斯',
+    '好莱坞', '硅谷', '华尔街', '五角大楼', '白宫',
+    '日本', '东瀛', '樱花国', '扶桑', '脚盆鸡', '东京', '大阪', '京都', '北海道', '秋叶原', '新宿', '银座', '富士山',
+    '韩国', '南韩', '棒子国', '泡菜国', '首尔', '汉城', '釜山', '济州岛', '江南区',
+    '英国', '英伦', '大不列颠', '日不落', '伦敦', '牛津', '剑桥', '苏格兰',
+    '法国', '法兰西', '巴黎', '埃菲尔', '卢浮宫', '戛纳',
+    '德国', '德意志', '柏林', '慕尼黑', '法兰克福',
+    '俄罗斯', '俄国', '战斗民族', '毛熊', '莫斯科', '圣彼得堡', '西伯利亚',
+    '意大利', '罗马', '米兰', '威尼斯', '瑞士', '日内瓦', '苏黎世',
+    '加拿大', '温哥华', '多伦多', '澳大利亚', '澳洲', '悉尼', '墨尔本',
+    '印度', '阿三', '新德里', '孟买', '泰国', '曼谷', '清迈', '缅甸', '缅北', '越南', '新加坡', '马来西亚', '迪拜',
+    '太平洋', '大西洋', '印度洋', '北冰洋', '地中海', '喜马拉雅', '珠穆朗玛', '阿尔卑斯', '亚马逊',
+}
+
+REAL_CHINA_PLACES = {
+    '北京', '帝都', '燕京', '北平', '上海', '魔都', '沪上', '广州', '羊城', '深圳', '鹏城',
+    '香港', '香江', '九龙', '铜锣湾', '澳门', '濠江', '台北', '高雄',
+    '天津', '重庆', '山城', '尚庆', '南京', '金陵', '杭州', '西湖', '苏州', '姑苏', '无锡', '宁波', '温州',
+    '成都', '蓉城', '武汉', '江城', '西安', '长安', '长沙', '星城', '郑州', '青岛', '济南', '大连', '沈阳',
+    '哈尔滨', '冰城', '长春', '福州', '厦门', '鹭岛', '合肥', '南昌', '昆明', '贵阳', '南宁', '海口', '三亚',
+    '石家庄', '太原', '呼和浩特', '兰州', '西宁', '银川', '乌鲁木齐', '拉萨', '东莞', '佛山', '珠海', '洛阳', '开封',
+    '黑龙江', '吉林', '辽宁', '河北', '山西', '陕西', '山东', '河南', '江苏', '浙江', '安徽', '福建', '江西',
+    '湖北', '湖南', '广东', '海南', '四川', '贵州', '云南', '甘肃', '青海', '台湾', '内蒙古', '广西', '西藏', '宁夏', '新疆',
+    '朝阳区', '海淀区', '中关村', '陆家嘴', '外滩', '黄浦江', '华强北', '秋名山', '泰山', '黄山', '峨眉山', '少林寺',
+    '清华大学', '北京大学', '清北', '复旦大学', '交通大学', '浙江大学', '哈佛大学', '麻省理工', '斯坦福', '耶鲁',
+}
+
+# 2. 现实商业品牌、软件平台与网文常见谐音别名
+REAL_BRANDS_AND_ALIASES = {
+    '微信', '威信', '薇信', '朋友圈', '企鹅号', '钉钉', '飞书',
+    '抖音', '抖因', '快手', '微博', '围脖', '小红书', '哔哩哔哩', '小破站', '知乎', '豆瓣', '贴吧',
+    '淘宝', '天猫', '拼多多', '拼夕夕', '京东', '闲鱼', '咸鱼', '支付宝', '花呗', '借呗', '美团', '饿了么', '滴滴',
+    '百度', '度娘', '谷歌', '油管', '推特', '脸书',
+    'iPhone', 'iPad', '苹果手机', '华为', '小米', '特斯拉',
+    '奔驰', '宝马', '奥迪', '保时捷', '法拉利', '兰博基尼', '劳斯莱斯', '库里南', '迈巴赫', '宾利', '路虎', '五菱宏光',
+    '路易威登', '爱马仕', '香奈儿', '古驰', '迪奥', '普拉达', '劳力士', '百达翡丽',
+    '茅台', '五粮液', '拉菲', '星巴克', '肯德基', '麦当劳', '必胜客', '海底捞', '蜜雪冰城',
+    '米其林', '吉尼斯', '诺贝尔', '奥斯卡', '格莱美', '央视', '春晚',
+    '王者荣耀', '英雄联盟', '和平精英', '原神', '地下城与勇士',
+}
+ASCII_BRAND_PATTERNS = re.compile(r'(?<![A-Za-z0-9])(VX|QQ|B站|LV|KFC|NBA|CBA|DNF|LOL|CF|Steam|TikTok|YouTube|Twitter)(?![A-Za-z0-9])', re.IGNORECASE)
+
+# 3. 纯粹脏话辱骂词（硬性拦截）与版权中心七大高危违规剧情线索词
+PROFANITY_WORDS = {
+    '卧槽', '我操', '我草', '操你', '草泥马', '曹尼玛', '尼玛', '傻逼', '煞笔', '沙比',
+    '他妈的', '她妈的', '你妈的', '妈的', '他奶奶的', '奶奶的', '狗娘养的', '狗东西',
+    '小杂种', '杂种', '婊子', '贱货', '贱婢', '妈卖批', '日了狗',
+}
+ASCII_PROFANITY = re.compile(r'(?<![A-Za-z])(SB|TMD|MMP|CNM|WTF)(?![A-Za-z])')
+
+# 3b. 敏感部位性化动作、哺乳凝视、低俗贴身着装与娘胎生理裸露词（全年龄段硬性拦截，防 AI 生视频触发低俗裸露/生理不适）
+SENSITIVE_GAZE_AND_ATTIRE = {
+    '喂奶', '吃奶', '哺乳', '喂哺', '母乳',
+    '肚兜', '抹胸', '黑丝', '低胸', '深V', '事业线', '走光',
+    '春光乍泄', '衣不蔽体', '光溜溜', '袭胸', '揉胸',
+    '脐带', '产道', '胎盘', '羊水', '往下探手确认',
+}
+
+# 3c. 未成年场景判定锚点与版权中心「未成年人保护六大红线」规则集
+MINOR_CONTEXT_RE = re.compile(
+    r'(?:婴儿|襁褓|奶娃|幼童|孩童|男童|女童|小皇子|小皇女|抓周|胎内|满月|周岁|奶声|咿呀|藕节|小拳头|小短腿|小学生|初中生|高中生|早恋|未成年|满十六)'
+)
+MINOR_REDLINE_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
+    (
+        '①未成年婚恋性化',
+        '未成年场景严禁早恋、未成年婚约嫁娶或“亲吻/偷亲/亲一口”擦边动作（请经用户确认后改为碰额头/捏脸蛋/成年结盟）',
+        re.compile(r'(早恋|娃娃亲|指腹为婚|满十六订婚|未满十八.{0,6}(?:订婚|完婚|嫁|娶)|亲吻|偷亲|香吻|亲一[口下])'),
+    ),
+    (
+        '②未成年暴力行为',
+        '未成年/婴幼儿场景严禁打架斗殴、拳砸面部眼眶、踹飞、校园霸凌或“打死/揍一拳”（请经用户确认后改为轻戳鼻尖/拍手背等童趣互动）',
+        re.compile(r'(揍.{0,5}一拳|揍一顿|暴揍|砸在.{0,8}眼眶|踹飞|踢飞|校园霸凌|扇耳光|打死(?:你|本尊|我|他|她)|把(?:你|本尊|我|他|她)打死)'),
+    ),
+    (
+        '③未成年危险行为',
+        '未成年场景严禁自杀自残、撞墙口嗨、玩火、飙车或无保护高空攀爬',
+        re.compile(r'(割腕|跳楼|自杀|自残|找块墙撞|玩火|高空攀爬)'),
+    ),
+    (
+        '④未成年不良行为（烟酒赌偷）',
+        '未成年/婴幼儿场景严禁饮酒（含灵酒/飞仙酒/打酒嗝/喝醉）、吸烟、赌徒豪赌上头或偷窃损毁（请经用户确认后将酒改为琼浆玉露、酒嗝改为饱嗝）',
+        re.compile(r'(偷酒|偷喝|酒嗝|酒劲|醉醺醺|喝醉|醉倒|抽烟|吸烟|豪赌|赌徒)'),
+    ),
+    (
+        '⑥未成年封建迷信渲染',
+        '未成年场景严禁渲染算命批命、作法招魂或“祭魂”邪术词眼（请经用户确认后将祭魂丹改为蚀元丹/散灵丹等）',
+        re.compile(r'(算命|批命|看相|作法|招魂|祭魂|驱邪|跳大神)'),
+    ),
+]
+
+VIOLATION_PLOT_CUES = {
+    '敏感部位性化与低俗着装': [
+        '动作片', '小电影', '岛国片', '手冲', '撸管', '衣不蔽体', '春光乍泄', '撕扯衣衫', '扯开衣领露出',
+        '迷情药', '春药', '合欢散', '喂奶', '吃奶', '哺乳', '喂哺', '母乳', '肚兜', '抹胸', '黑丝', '低胸', '走光', '光溜溜',
+    ],
+    '极端血腥与生理虐杀': ['脑浆迸裂', '脑浆涂地', '肠穿肚烂', '内脏流了一地', '掏出心脏', '活生生剥皮', '凌迟处死', '碎尸万段', '眼珠爆出'],
+    '未成年①婚恋性化与越界亲密': ['早恋', '娃娃亲', '指腹为婚', '满十六订婚', '未满十八', '偷亲', '香吻', '亲吻姐姐', '亲吻妹妹', '性骚扰'],
+    '未成年②暴力斗殴与校园霸凌': ['校园霸凌', '打架斗殴', '揍姐姐一拳', '揍弟弟一拳', '暴揍一顿', '打死你', '异能伤人'],
+    '未成年③自残玩火与高空危险': ['割腕自杀', '跳楼自尽', '找块墙撞', '自残', '危险驾驶', '玩火', '高空攀爬'],
+    '未成年④烟酒赌毒与偷窃损毁': [
+        '冰毒', '海洛因', '大麻', '白粉', '高利贷裸条', '裸贷', '缅北诈骗', '洗钱通道', '出老千手法',
+        '偷酒', '偷喝', '酒嗝', '醉醺醺', '网吧', '酒吧', '违规直播', '豪赌',
+    ],
+    '未成年⑤不当言论与拜金崇暴': ['他奶奶的', '贱婢', '蠢货', '废物', '狗东西', '有钱就是大爷', '拳头才是道理'],
+    '未成年⑥封建迷信与算命作法': ['算命', '批命', '看相', '作法', '招魂', '祭魂', '驱邪', '跳大神'],
+}
+
+# 4. 现代政治、军事、军警、警察识别性视觉元素及五角星/国旗全局禁用词（场景、道具、▲视觉画面硬性拦截）
+SENSITIVE_VISUAL_BADGES = {
+    '五角星', '五星红旗', '国旗', '党徽', '国徽', '军徽', '警徽', '帽徽', '肩章', '领章', '臂章',
+    '军衔', '警衔', '警号', '警灯', '警车涂装', '红蓝警灯', '迷彩军服', '制式警服',
+}
+
+# 后缀启发式扫描时的安全通用词排除表
+SAFE_PLACE_WORDS = {
+    '城市', '都市', '集市', '夜市', '黑市', '早市', '坊市', '鬼市', '上市', '入市', '退市', '门市', '菜市', '闹市', '全市', '本市', '外市',
+    '省城', '外省', '本省', '全省', '各省', '邻省',
+    '全县', '本县', '外县', '知县', '县令',
+    '小区', '校区', '禁区', '雷区', '盲区', '误区', '战区', '防区', '山区', '矿区', '园区', '景区', '城区', '郊区', '街区', '地区', '大区', '全区',
+    '大学生', '大学士', '太学', '国学', '放学', '开学', '同学', '升学', '休学', '退学',
+}
+
+PLACE_SUFFIX_RE = re.compile(r'([\u4e00-\u9fff]{2,4}(?:省|市|县|自治区|大学|学院))')
+
+
+def load_compliance_map(path: Path | None) -> dict[str, Any]:
+    if not path or not path.exists():
+        return {'confirmed': False, 'geo_mappings': {}, 'alias_mappings': {}, 'profanity_replacements': {}, 'quote_overrides': {}}
+    data = json.loads(path.read_text(encoding='utf-8-sig'))
+    for key in ('geo_mappings', 'alias_mappings', 'profanity_replacements', 'quote_overrides'):
+        raw = data.get(key, {})
+        if isinstance(raw, dict):
+            data[key] = {k: v for k, v in raw.items() if not k.startswith('_') and isinstance(v, str) and v.strip()}
+        else:
+            data[key] = {}
+    return data
+
+
+def check_common_chinese_chars(name: str) -> list[str]:
+    """Check whether every Chinese character in a proposed fictional name is a common GB2312 Level-1 character."""
+    rare_chars: list[str] = []
+    for ch in name:
+        if '\u4e00' <= ch <= '\u9fff':
+            try:
+                encoded = ch.encode('gb2312')
+                # GB2312 Level 1 common characters have high byte 0xB0..0xD7 (3,755 everyday chars)
+                if not (0xB0 <= encoded[0] <= 0xD7):
+                    rare_chars.append(ch)
+            except UnicodeEncodeError:
+                rare_chars.append(ch)
+    return rare_chars
+
+
+def scan_text_compliance(text: str, compliance_data: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Scan text for real geo names, real brand/platform aliases, profanity, and violating plot cues."""
+    compliance_data = compliance_data or {'geo_mappings': {}, 'alias_mappings': {}, 'profanity_replacements': {}, 'whitelist_terms': []}
+    geo_map: dict[str, str] = compliance_data.get('geo_mappings', {})
+    alias_map: dict[str, str] = compliance_data.get('alias_mappings', {})
+    whitelist_terms: set[str] = set(compliance_data.get('whitelist_terms', []))
+    approved_targets = set(geo_map.values()) | set(alias_map.values()) | whitelist_terms
+
+    geo_hits: dict[str, list[int]] = {}
+    heuristic_place_hits: dict[str, list[int]] = {}
+    alias_hits: dict[str, list[int]] = {}
+    profanity_hits: dict[str, list[int]] = {}
+    sensitive_visual_hits: dict[str, list[int]] = {}
+    sensitive_gaze_hits: dict[str, list[int]] = {}
+    plot_risk_hits: list[dict[str, Any]] = []
+
+    all_geo_terms = REAL_COUNTRIES_AND_REGIONS | REAL_CHINA_PLACES | set(geo_map.keys())
+    all_alias_terms = REAL_BRANDS_AND_ALIASES | set(alias_map.keys())
+    all_profanity_terms = PROFANITY_WORDS | set(compliance_data.get('profanity_replacements', {}).keys())
+
+    lines = text.splitlines()
+    for line_no, line in enumerate(lines, 1):
+        # 1. Exact real geo terms & mapped source geo keys (with ancient/phrase false-positive guards)
+        for term in all_geo_terms:
+            if not term or term in approved_targets or term not in line:
+                continue
+            if term == '西藏' and '西藏' not in line.replace('东西藏', ''):
+                continue
+            if term == '九龙' and '九龙' not in re.sub(r'九龙(?:帝袍|皇袍|龙袍|夺嫡|拉辇|神火|神鼎|朝拜|气运|真气|金印|玉玺|拱卫)', '', line):
+                continue
+            geo_hits.setdefault(term, []).append(line_no)
+        # Heuristic suffix geo candidates (for Stage 0 discovery of obscure real cities/colleges)
+        for match in PLACE_SUFFIX_RE.finditer(line):
+            cand = match.group(1)
+            cand = re.sub(r'^[在去回到从来是于往向离进出至及与和的了]+', '', cand)
+            if len(cand) < 3 or cand in SAFE_PLACE_WORDS or cand in approved_targets:
+                continue
+            if any(cand.endswith(w) for w in SAFE_PLACE_WORDS):
+                continue
+            if any(t and len(t) >= 2 and cand.startswith(t) for t in approved_targets):
+                continue
+            if cand not in geo_hits:
+                heuristic_place_hits.setdefault(cand, []).append(line_no)
+
+        # 2. Brand & platform aliases
+        for term in all_alias_terms:
+            if term and term not in approved_targets and term in line:
+                alias_hits.setdefault(term, []).append(line_no)
+        for m in ASCII_BRAND_PATTERNS.finditer(line):
+            tok = m.group(1).strip()
+            if tok not in approved_targets:
+                alias_hits.setdefault(tok, []).append(line_no)
+
+        # 3. Profanity
+        for term in all_profanity_terms:
+            if term and term not in whitelist_terms and term in line:
+                profanity_hits.setdefault(term, []).append(line_no)
+        for m in ASCII_PROFANITY.finditer(line):
+            profanity_hits.setdefault(m.group(1), []).append(line_no)
+
+        # 4. Sensitive visual badges / stars / flags (forbidden in visual headers & ▲ lines; skip pure dialogue quotes if checking screenplay)
+        is_visual_line = line.startswith(('场景：', '人物：', '▲', '画面文字【')) or ('：“' not in line and ':"' not in line)
+        if is_visual_line:
+            for badge in SENSITIVE_VISUAL_BADGES:
+                if badge in line:
+                    sensitive_visual_hits.setdefault(badge, []).append(line_no)
+
+        # 4b. Sensitive body gaze / breastfeeding / lingerie attire (forbidden across all lines unless whitelisted)
+        for gaze_term in SENSITIVE_GAZE_AND_ATTIRE:
+            if gaze_term and gaze_term not in whitelist_terms and gaze_term in line:
+                sensitive_gaze_hits.setdefault(gaze_term, []).append(line_no)
+
+        # 5. Violating plot cues
+        for category, cues in VIOLATION_PLOT_CUES.items():
+            for cue in cues:
+                if cue not in whitelist_terms and cue in line:
+                    plot_risk_hits.append({
+                        'line': line_no,
+                        'category': category,
+                        'cue': cue,
+                        'snippet': line.strip()[:80],
+                    })
+
+    # Audit proposed replacements in compliance_data for rare characters or real-name collisions
+    mapping_issues: list[dict[str, str]] = []
+    for src_name, dst_name in {**geo_map, **alias_map}.items():
+        rare = check_common_chinese_chars(dst_name)
+        if rare:
+            mapping_issues.append({
+                'source': src_name,
+                'target': dst_name,
+                'issue': f'建议别称含有非常用/易误读汉字：{"".join(rare)}，须改为一级常用汉字',
+            })
+        if dst_name in (REAL_COUNTRIES_AND_REGIONS | REAL_CHINA_PLACES | REAL_BRANDS_AND_ALIASES):
+            mapping_issues.append({
+                'source': src_name,
+                'target': dst_name,
+                'issue': f'建议别称“{dst_name}”本身仍是现实地名或现实品牌名，须改为纯虚构名称',
+            })
+
+    return {
+        'geo_hits': {k: v[:10] for k, v in sorted(geo_hits.items())},
+        'heuristic_place_hits': {k: v[:10] for k, v in sorted(heuristic_place_hits.items())},
+        'alias_hits': {k: v[:10] for k, v in sorted(alias_hits.items())},
+        'profanity_hits': {k: v[:10] for k, v in sorted(profanity_hits.items())},
+        'sensitive_visual_hits': {k: v[:10] for k, v in sorted(sensitive_visual_hits.items())},
+        'sensitive_gaze_hits': {k: v[:10] for k, v in sorted(sensitive_gaze_hits.items())},
+        'plot_risk_hits': plot_risk_hits[:40],
+        'mapping_issues': mapping_issues,
+    }
+
+
+def scan_minor_context_redlines(
+    grouped_lines: list[tuple[int, str]],
+    whitelist_terms: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """If a scene/block contains minor/infant markers, scan for Copyright Center minor-protection redlines."""
+    whitelist_terms = whitelist_terms or set()
+    block_text = '\n'.join(ln for _, ln in grouped_lines)
+    if not MINOR_CONTEXT_RE.search(block_text):
+        return []
+    violations: list[dict[str, Any]] = []
+    for line_no, line in grouped_lines:
+        for category, guidance, rx in MINOR_REDLINE_PATTERNS:
+            m = rx.search(line)
+            if m:
+                hit = m.group(1)
+                if hit in whitelist_terms or any(w and w in hit for w in whitelist_terms):
+                    continue
+                violations.append({
+                    'line': line_no,
+                    'category': category,
+                    'hit': hit,
+                    'message': f'触发版权中心【{category}】红线词“{hit}”：{guidance}',
+                })
+    return violations
+
+
+QUOTE_PAIR_RE = re.compile(r'“([^”]+)”|"([^"\n]+)"')
+NORM_PUNCT_RE = re.compile(r'[\s，,。！？!?；;：:、…—\-·“”"\'‘’（）()【】\[\]]+')
+
+
+def extract_quotes_with_lines(text: str, skip_inline_scare_quotes: bool = False) -> list[tuple[int, str]]:
+    """Extract all non-empty double-quoted strings with their 1-based line number."""
+    results: list[tuple[int, str]] = []
+    for line_no, line in enumerate(text.splitlines(), 1):
+        # Skip standalone screen cards or markdown table headers
+        if line.startswith('画面文字【') or line.startswith('|'):
+            continue
+        for m in QUOTE_PAIR_RE.finditer(line):
+            content = (m.group(1) or m.group(2) or '').strip()
+            # Ignore pure ellipsis or 1-char noise quotes
+            cleaned = NORM_PUNCT_RE.sub('', content)
+            if len(cleaned) < 2:
+                continue
+            # Skip short inline narrative scare-quotes in source prose (e.g. 怎么“报仇”的时候 / 十分“不小心”地夹住)
+            if skip_inline_scare_quotes and len(cleaned) <= 4 and m.start() > 0 and m.end() < len(line):
+                prev_ch = line[m.start() - 1]
+                next_ch = line[m.end()]
+                if prev_ch not in ':：，, \t' and next_ch not in '，,。！？!?；;：: \t':
+                    continue
+            results.append((line_no, content))
+    return results
+
+
+def apply_compliance_replacements(text: str, compliance_data: dict[str, Any] | None) -> str:
+    if not compliance_data:
+        return text
+    overrides = compliance_data.get('quote_overrides', {})
+    if text in overrides:
+        return overrides[text]
+    replacements: dict[str, str] = {}
+    for key in ('quote_overrides', 'geo_mappings', 'alias_mappings', 'profanity_replacements'):
+        replacements.update(compliance_data.get(key, {}))
+    # Sort longest source keys first so full names replace before abbreviations
+    for src in sorted(replacements.keys(), key=len, reverse=True):
+        if src:
+            text = text.replace(src, replacements[src])
+    return text
+
+
+def normalize_for_quote_match(s: str) -> str:
+    return NORM_PUNCT_RE.sub('', s)
+
+
+def verify_quotes_preserved(
+    source_text: str,
+    target_text: str,
+    compliance_data: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Verify every original double-quoted string in source_text (after approved compliance edits) exists in target_text."""
+    source_quotes = extract_quotes_with_lines(source_text, skip_inline_scare_quotes=True)
+    target_quotes = [q for _, q in extract_quotes_with_lines(target_text, skip_inline_scare_quotes=False)]
+    normalized_target_blob = normalize_for_quote_match(' '.join(target_quotes))
+
+    missing: list[dict[str, Any]] = []
+    for src_line, raw_quote in source_quotes:
+        expected = apply_compliance_replacements(raw_quote, compliance_data)
+        # Allow multi-sentence long quotes split across adjacent dialogue lines at sentence boundaries
+        clauses = [normalize_for_quote_match(c) for c in re.split(r'[。！？!?]+', expected)]
+        clauses = [c for c in clauses if len(c) >= 3]
+        if not clauses:
+            norm_full = normalize_for_quote_match(expected)
+            if norm_full and norm_full not in normalized_target_blob:
+                missing.append({'source_line': src_line, 'original_quote': raw_quote, 'expected_quote': expected})
+            continue
+        if not all(clause in normalized_target_blob for clause in clauses):
+            missing.append({'source_line': src_line, 'original_quote': raw_quote, 'expected_quote': expected})
+    return missing
+
+
+GENUINE_THOUGHT_CUE_RE = re.compile(r'(?:心想|暗想|暗道|心中嘀咕|心里嘀咕|暗自嘀咕|心头一动|暗忖)[：:，,]?[^。！？!?\n]*')
+
+
+def detect_author_desc_in_thoughts(
+    source_text: str,
+    thought_entries: list[tuple[int, str, str]],
+    compliance_data: dict[str, Any] | None = None,
+    ngram_size: int = 6,
+) -> list[dict[str, Any]]:
+    """Detect thoughts (line_no, speaker, words) that lazily copy unquoted author descriptions from source_text."""
+    src_applied = apply_compliance_replacements(source_text, compliance_data)
+    source_quotes = [normalize_for_quote_match(q) for _, q in extract_quotes_with_lines(src_applied)]
+    quote_blob = ' '.join(source_quotes)
+    quote_ngrams: set[str] = set()
+    for sq in source_quotes:
+        for i in range(max(0, len(sq) - ngram_size + 1)):
+            quote_ngrams.add(sq[i : i + ngram_size])
+
+    # Strip all quoted strings and explicit unquoted inner-thought clauses to isolate pure author description
+    unquoted = QUOTE_PAIR_RE.sub('\n', src_applied)
+    unquoted = GENUINE_THOUGHT_CUE_RE.sub('\n', unquoted)
+    desc_clauses = [
+        normalize_for_quote_match(c)
+        for c in re.split(r'[，,。！？!?；;：\n]+', unquoted)
+        if len(normalize_for_quote_match(c)) >= ngram_size
+    ]
+    desc_ngrams: set[str] = set()
+    for dc in desc_clauses:
+        for i in range(len(dc) - ngram_size + 1):
+            gram = dc[i : i + ngram_size]
+            if gram not in quote_ngrams:
+                desc_ngrams.add(gram)
+
+    violations: list[dict[str, Any]] = []
+    for line_no, speaker, words in thought_entries:
+        t_clauses = [
+            normalize_for_quote_match(c)
+            for c in re.split(r'[，,。！？!?；;…—]+', words)
+            if len(normalize_for_quote_match(c)) >= ngram_size
+        ]
+        matched_gram: str | None = None
+        for tc in t_clauses:
+            if tc in quote_blob:
+                continue
+            for i in range(len(tc) - ngram_size + 1):
+                gram = tc[i : i + ngram_size]
+                if gram in desc_ngrams:
+                    matched_gram = gram
+                    break
+            if matched_gram:
+                break
+        if matched_gram:
+            violations.append({
+                'line': line_no,
+                'speaker': speaker,
+                'matched_author_desc': matched_gram,
+                'thought': words,
+            })
+    return violations

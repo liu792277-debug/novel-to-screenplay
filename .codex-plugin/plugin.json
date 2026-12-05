@@ -1,0 +1,31 @@
+{
+  "interface": {
+    "capabilities": [
+      "skills"
+    ],
+    "category": "Creativity",
+    "composerIcon": "./assets/gpt-icon.png",
+    "defaultPrompt": [
+      "你好，请发送小说原文，我将先执行现实地名、现实别名与违规内容扫描确认，再严格分步执行原文精修、V72漫剧剧本转化及角色/场景/重要物品三大视觉资产JSON提取。"
+    ],
+    "developerName": "Antigravity Studio",
+    "displayName": "长篇小说转AI漫剧剧本与全资产工作台（V72终极版）",
+    "logo": "./assets/gpt-icon.png",
+    "longDescription": "融合V7戏剧化精修、V43视听保护、V72两行含季节全能表头（全局场景一致性+20-30秒自然切分）、种梦V1.6快节奏精华，以及角色/千人千面群像、场景拆分（无敏感标识）、重要物品（去商标保形）三大视觉资产JSON子路由的全流程插件。",
+    "shortDescription": "前置合规扫描 + 原文精修 + V72两行含季节表头剧本 + 角色/场景/道具三大生图JSON子路由 + 全维脚本质检。"
+  },
+  "name": "novel-to-screenplay-v72",
+  "version": "72.9.5",
+  "description": "长篇小说转AI漫剧剧本与全资产工作台（V72终极版）",
+  "author": {
+    "name": "Antigravity Studio"
+  },
+  "keywords": [
+    "screenplay",
+    "novel-adaptation",
+    "character-sheet-json",
+    "scene-asset-json",
+    "prop-asset-json"
+  ],
+  "skills": "./skills"
+}
