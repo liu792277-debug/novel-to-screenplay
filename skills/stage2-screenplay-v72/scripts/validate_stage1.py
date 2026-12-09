@@ -23,7 +23,13 @@ SCREENPLAY_LEAK_RE = re.compile(r'^(场景：|环境信息：|人物/站位：|�
 MECHANICAL_SYS_RE = re.compile(r'(冰冷的?机械音|机械提示音|电子合成音|脑海(?:里|中)(?:突然)?响起.*提示音)')
 MUTED_DANMAKU_RE = re.compile(r'(弹幕(?:瞬间)?刷屏[：:]?\s*【|评论区(?:显示)?[：:]?\s*【)')
 OMNISCIENT_SUMMARY_RE = re.compile(
-    r'(经过一番(?:商议|解释|交流|激战|讨论)|商量过后|解释了事情经过|众人面面相觑|关系迅速(?:升温|拉近)|时间很快过去|毕竟两世为人)'
+    r'(经过一番(?:商议|解释|交流|激战|讨论|交手|厮杀|寒暄|打听|讨价还价)'
+    r'|商量过后|商议妥当|解释了(?:事情经过|原因|来龙去脉)'
+    r'|(?:大战|激战|交手|缠斗)了?(?:一番|数合|数招|十余招|数十招|数十回合)'
+    r'|战作一团|打得难解难分|刀光剑影交错'
+    r'|(?:寒暄|闲聊|客套|叮嘱|交代|安慰|叙旧)了(?:几句|一番|一阵)'
+    r'|讨价还价一番|打听了(?:一番|清楚)|简单吃过.{0,6}后|收拾妥当后|安顿好一切'
+    r'|众人面面相觑|关系迅速(?:升温|拉近)|时间很快过去|毕竟两世为人)'
 )
 OUTFIT_FABRICATION_RE = re.compile(
     r'(身穿一袭|穿着一(?:件|身)(?:黑色|白色|红色|蓝色|灰色|碎花|真丝|定制)|一袭(?:白衣|黑衣|红裙|长衫|青衫)|西装革履)'
@@ -150,8 +156,8 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
                 chapter_stats.append({'chapter': idx, 'source_chars': s_len, 'refined_chars': r_len, 'ratio': ratio})
                 if ratio < 0.40:
                     fail(1, 'chapter_shrinkage', f'第 {idx} 章精修字数仅为源文的 {ratio*100:.1f}%（低于 40% 防漏事件红线），请核查是否漏掉了情节事件！')
-                elif ratio > 1.45:
-                    warn(1, 'chapter_bloated', f'第 {idx} 章精修字数为源文的 {ratio*100:.1f}%，检查是否添加了过多无关支线或冗余修饰')
+                elif ratio > 2.30:
+                    warn(1, 'chapter_bloated', f'第 {idx} 章精修字数为源文的 {ratio*100:.1f}%，检查是否除正常打斗/日常细节对白扩写外混入了无关支线')
             if len(ratios) >= 2 and ratios[-1] < ratios[0] - 0.22:
                 warn(1, 'second_half_decay', f'末章精修丰满度（{ratios[-1]*100:.1f}%）明显低于首章（{ratios[0]*100:.1f}%），请检查后半程是否发生加速概括！')
 
