@@ -33,6 +33,7 @@
   - `skills/character-sheet-extractor/`：【资产子路由 C1】角色与千人千面群像纯视觉设定图 JSON 提取技能（零文字零乱码）
   - `skills/scene-asset-extractor/`：【资产子路由 C2】场景背景提取与拆分 JSON 提取技能（无敏感标识、无五角星、零人物）
   - `skills/prop-asset-extractor/`：【资产子路由 C3】重要物品与道具去商标保形 JSON 提取技能（无现实 Logo、无敏感标识、纯静态外观）
+  - `skills/yinghua-project-cleaner/`：【工程后处理子路由 D】映画纪年工程参考图 `@图1..@图N` 顺序重排去重、多余挤占卡片剔除与 `画面文字【……】` 转场分镜一键清空技能
   - `skills/v67-screen-transition/`：双 RECORD 独立画面文字与详细闪回转场规范
 - `standalone-prompts/`：五份独立 Markdown 提示词文件（前置扫描、阶段一精修、阶段二转剧本、角色提取、场景提取、重要物品提取）
 - `project-template/`：每开一本新小说时直接复制使用的标准项目文件夹模板
@@ -57,4 +58,7 @@
 
 # 5. 自动提取/核验《单人角色 + 高差异化背景群像 + 全局标准场景资产建档表》与跨批末尾快照
 & "C:\Users\25489\AppData\Local\Python\bin\python.exe" plugin\skills\stage2-screenplay-v72\scripts\extract_assets.py <剧本正式稿.txt> --title "项目名" --output <资产表.md> --json-export <资产包.json>
+
+# 6. 映画纪年工程参考图 @图1..@图N 顺序重排对齐、多余卡片剔除与转场分镜一键清空
+& "C:\Users\25489\AppData\Local\Python\bin\python.exe" plugin\skills\yinghua-project-cleaner\scripts\clean_yinghua_project.py --project "<工程目录或作品名>" --mode fix
 ```
