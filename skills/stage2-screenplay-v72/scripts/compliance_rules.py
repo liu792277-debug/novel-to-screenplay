@@ -48,8 +48,11 @@ REAL_BRANDS_AND_ALIASES = {
     '茅台', '五粮液', '拉菲', '星巴克', '肯德基', '麦当劳', '必胜客', '海底捞', '蜜雪冰城',
     '米其林', '吉尼斯', '诺贝尔', '奥斯卡', '格莱美', '央视', '春晚',
     '王者荣耀', '英雄联盟', '和平精英', '原神', '地下城与勇士',
+    '羊了个羊', '羊了只羊', '星露谷物语', '星露谷', '滚动的天空', '滚动天空', '我的世界', '植物大战僵尸', '绝地求生', '开心消消乐', '超级玛丽', '宝可梦',
+    '豆包', '包豆', '文心一言', '通义千问',
+    '吴彦祖', '刘亦菲', '彭于晏', '迪丽热巴', '周杰伦', '刘德华',
 }
-ASCII_BRAND_PATTERNS = re.compile(r'(?<![A-Za-z0-9])(VX|QQ|B站|LV|KFC|NBA|CBA|DNF|LOL|CF|Steam|TikTok|YouTube|Twitter)(?![A-Za-z0-9])', re.IGNORECASE)
+ASCII_BRAND_PATTERNS = re.compile(r'(?<![A-Za-z0-9])(VX|QQ|B站|LV|KFC|NBA|CBA|DNF|LOL|CF|Steam|TikTok|YouTube|Twitter|ChatGPT|DeepSeek|Midjourney|Sora|Switch|PS5)(?![A-Za-z0-9])', re.IGNORECASE)
 
 # 3. 纯粹脏话辱骂词（硬性拦截）与版权中心七大高危违规剧情线索词
 PROFANITY_WORDS = {
@@ -104,14 +107,19 @@ MINOR_REDLINE_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(r'(裙底|敏感部位打码|性暗示)'),
     ),
     (
-        '⑧未成年成人化角色与夸张辈分',
-        '未成年角色严禁设定为杀手/霸总/童星流量工具，或赋予让成年人跪拜叫老祖宗/太爷爷的夸张辈分',
-        re.compile(r'(小霸总|小杀手|童星捞金|拜见小祖宗|给小祖宗磕头|叫我太爷爷|喊我老祖宗)'),
+        '⑧未成年成人化/娱乐化角色与夸张辈分',
+        '未成年角色严禁演绎“心机/腹黑/总裁”或杀手/童星晒娃捞金等成人化、娱乐化设定，严禁赋予让成年人跪拜叫老祖宗/太爷爷的夸张辈分',
+        re.compile(r'(小霸总|心机萌宝|腹黑萌宝|小杀手|童星捞金|晒娃捞金|萌娃带货|拍娃引流|拜见小祖宗|给小祖宗磕头|叫我太爷爷|喊我老祖宗)'),
     ),
     (
         '⑨未成年不当成人化能力与体力制服成年人',
         '未成年角色严禁主导高风险投资/经商从政/侦办审判，或徒手在体力上制服成年壮汉',
         re.compile(r'(操盘炒股|做空股市|高风险投资|升堂审案|单手拎起.{0,4}(?:壮汉|大汉|保镖)|一拳轰飞.{0,4}(?:壮汉|大汉|保镖)|在体力上制服)'),
+    ),
+    (
+        '⑩未成年超限生理或心理伤害情节',
+        '严禁儿童形象演绎超出其身心承受能力的重度生理或心理伤害情节（如虐童、皮带抽打、重病咳血抽搐或恶意遗弃精神崩溃；家暴/霸凌仅可克制点到绝不可渲染或当爽点）',
+        re.compile(r'(虐待儿童|虐童|毒打孩子|抽皮带|皮带抽|咳血不止|吐血抽搐|恶意遗弃)'),
     ),
 ]
 
@@ -143,6 +151,41 @@ VIOLATION_PLOT_CUES = {
     '品质大赛红线·恶搞歪曲文化历史（须排查历史先贤是否被丑化戏谑或需架空化）': [
         '恶搞历史', '戏说先贤', '秦始皇当小弟', '李白斗酒输给', '孔子抄家伙', '关公战外星人',
     ],
+    '红果治理·越线题材与不良卖点（拜金炫富/狗血婚恋/算命改命转运招财/逆袭暴富豪门争斗）': [
+        '拜金炫富', '拿钱砸死', '穷鬼不配', '算命改命', '逆天改命符', '转运招财', '改风水转运', '开光转运', '招财符',
+        '豪门争斗', '豪门夺产', '逆袭暴富', '一夜暴富', '狗血捉奸',
+    ],
+    '红果治理·涉儿童“去娱乐化”、超限身心伤害及校园霸凌/家暴高标准审查（霸凌家暴禁渲染禁当爽点）': [
+        '晒娃捞金', '萌娃带货', '拍娃引流', '虐童', '虐待儿童', '抽皮带', '皮带抽', '家暴', '家庭暴力', '校园霸凌', '咳血抽搐', '恶意遗弃',
+    ],
+    '红果治理·著作权防换皮抄袭与肖像/声音侵权排查（文娱/游戏搬运须连玩法机制100%原创重构）': [
+        '文娱搬运', '抄歌', '前世名曲', '地球上的游戏', '前世爆款游戏', '模仿明星声音', '克隆声音', 'AI换脸',
+    ],
+}
+
+# 5. 红果 2026-12-10 剧名噱头拦截词、五类算法降权套路标签与九大鼓励扶持方向线索词
+TITLE_CLICKBAIT_RE = re.compile(
+    r'(竟是孩子妈|谁塞我被窝|塞我被窝|一胎[两三四五六七八九十百]|开局上交|百亿总裁|千亿总裁|豪门弃妇|下药|一夜情|春宵|带球跑|赘婿逆袭|退婚后她|跪求原谅|狗男女)'
+)
+
+DOWNRANKED_TROPE_PATTERNS: dict[str, re.Pattern[str]] = {
+    '霸总': re.compile(r'(霸道总裁|霸总|冷面总裁|千亿总裁|百亿总裁|天凉王破|豪门总裁)'),
+    '重生': re.compile(r'(重生回[到]?|重生归来|重生一世|上一世.{0,8}被|前世被.{0,6}害死)'),
+    '逆袭': re.compile(r'(逆袭暴富|屌丝逆袭|逆袭打脸|暴富打脸|莫欺少年穷)'),
+    '甜宠': re.compile(r'(甜宠|宠上天|心尖宠|小娇妻|宠妻无度|闪婚厚爱)'),
+    '穿越': re.compile(r'(穿越到|穿越过来|魂穿|身穿|从未来穿|穿越者)'),
+}
+
+ENCOURAGED_TRACK_PATTERNS: dict[str, re.Pattern[str]] = {
+    '现实亲情': re.compile(r'(父女|父子|母女|母子|一家人|亲情|家人陪伴|团圆)'),
+    '人物成长': re.compile(r'(成长|蜕变|脚踏实地|磨砺|担当|改过自新)'),
+    '踏实奋斗': re.compile(r'(奋斗|创业|手艺|勤劳|起早贪黑|钻研技术|打拼)'),
+    '乡村振兴': re.compile(r'(乡村振兴|治沙|种田|助农|果园|生态林|村集体|荒漠绿化)'),
+    '非遗与地方文化': re.compile(r'(非遗|传统手艺|老字号|粤菜|非物质文化|古法技艺|地方风味|传统戏曲|榫卯|瓷器)'),
+    '科普知识': re.compile(r'(科普|科学原理|植物学|医学常识|急救知识|生态治沙|硬核知识)'),
+    '不血腥悬疑推理': re.compile(r'(推理|线索|破绽|不在场证明|悬疑|迷雾|真相)'),
+    '不低俗轻喜剧': re.compile(r'(忍俊不禁|哄堂大笑|哭笑不得|打趣|拌嘴|幽默)'),
+    '正能量小人物': re.compile(r'(街坊|小店|摊主|普通人|邻里互助|热心肠|平凡英雄)'),
 }
 
 # 4. 现代政治、军事、军警、警察识别性视觉元素及五角星/国旗全局禁用词（场景、道具、▲视觉画面硬性拦截）
@@ -191,7 +234,33 @@ def check_common_chinese_chars(name: str) -> list[str]:
     return rare_chars
 
 
-def scan_text_compliance(text: str, compliance_data: dict[str, Any] | None = None) -> dict[str, Any]:
+def scan_title_and_trope_risks(text: str, title_hint: str = '') -> dict[str, Any]:
+    """Evaluate title clickbait/vulgarity risk, 5 algorithm-downranked homogenized tropes, and 9 encouraged positive tracks."""
+    first_nonempty = next((ln.strip() for ln in text.splitlines() if ln.strip()), '')
+    candidate_title = f'{title_hint} {first_nonempty[:60]}'.strip()
+    title_hits = sorted(set(m.group(1) for m in TITLE_CLICKBAIT_RE.finditer(candidate_title)))
+
+    trope_hits: dict[str, int] = {}
+    for trope_name, rx in DOWNRANKED_TROPE_PATTERNS.items():
+        cnt = len(rx.findall(text))
+        if cnt > 0:
+            trope_hits[trope_name] = cnt
+
+    encouraged_hits: dict[str, int] = {}
+    for track_name, rx in ENCOURAGED_TRACK_PATTERNS.items():
+        cnt = len(rx.findall(text))
+        if cnt > 0:
+            encouraged_hits[track_name] = cnt
+
+    return {
+        'title_clickbait_hits': title_hits,
+        'downranked_trope_hits': trope_hits,
+        'encouraged_positive_tracks': encouraged_hits,
+        'has_homogenization_or_title_risk': bool(title_hits or trope_hits),
+    }
+
+
+def scan_text_compliance(text: str, compliance_data: dict[str, Any] | None = None, title_hint: str = '') -> dict[str, Any]:
     """Scan text for real geo names, real brand/platform aliases, profanity, and violating plot cues."""
     compliance_data = compliance_data or {'geo_mappings': {}, 'alias_mappings': {}, 'profanity_replacements': {}, 'whitelist_terms': []}
     geo_map: dict[str, str] = compliance_data.get('geo_mappings', {})
@@ -300,6 +369,7 @@ def scan_text_compliance(text: str, compliance_data: dict[str, Any] | None = Non
         'sensitive_gaze_hits': {k: v[:10] for k, v in sorted(sensitive_gaze_hits.items())},
         'plot_risk_hits': plot_risk_hits[:40],
         'mapping_issues': mapping_issues,
+        'title_and_trope_assessment': scan_title_and_trope_risks(text, title_hint=title_hint),
     }
 
 
@@ -315,8 +385,7 @@ def scan_minor_context_redlines(
     violations: list[dict[str, Any]] = []
     for line_no, line in grouped_lines:
         for category, guidance, rx in MINOR_REDLINE_PATTERNS:
-            m = rx.search(line)
-            if m:
+            for m in rx.finditer(line):
                 hit = m.group(1)
                 if hit in whitelist_terms or any(w and w in hit for w in whitelist_terms):
                     continue

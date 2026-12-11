@@ -64,7 +64,7 @@ def main() -> None:
 
     text = args.novel_file.read_text(encoding='utf-8-sig')
     compliance_data = load_compliance_map(args.compliance)
-    scan_res = scan_text_compliance(text, compliance_data)
+    scan_res = scan_text_compliance(text, compliance_data, title_hint=args.novel_file.stem)
     chapters = split_chapters(text)
     quotes = extract_quotes_with_lines(text)
 
@@ -73,6 +73,8 @@ def main() -> None:
     merged_geo_candidates = {**scan_res['geo_hits'], **scan_res.get('heuristic_place_hits', {})}
     unconfirmed_geo = {k: v for k, v in merged_geo_candidates.items() if k not in geo_map}
     unconfirmed_alias = {k: v for k, v in scan_res['alias_hits'].items() if k not in alias_map}
+    trope_assessment = scan_res.get('title_and_trope_assessment', {})
+    title_confirmed = bool(compliance_data.get('title_and_track_confirmed', False))
 
     requires_user_confirmation = bool(
         unconfirmed_geo
@@ -80,6 +82,7 @@ def main() -> None:
         or scan_res['profanity_hits']
         or scan_res['plot_risk_hits']
         or scan_res['mapping_issues']
+        or (trope_assessment.get('title_clickbait_hits') and not title_confirmed)
     )
 
     report = {
@@ -89,6 +92,7 @@ def main() -> None:
         'total_quoted_speeches': len(quotes),
         'chapters': chapters,
         'requires_stage0_confirmation': requires_user_confirmation,
+        'title_and_trope_assessment': trope_assessment,
         'unconfirmed_geo_names': unconfirmed_geo,
         'unconfirmed_real_aliases': unconfirmed_alias,
         'profanity_hits': scan_res['profanity_hits'],
