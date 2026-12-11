@@ -15,7 +15,7 @@
     "shortDescription": "前置合规扫描 + 原文精修 + V72两行表头剧本 + 三大生图JSON子路由 + 映画纪年参考图@图重排与转场清理。"
   },
   "name": "novel-to-screenplay-v72",
-  "version": "72.11.2",
+  "version": "72.11.3",
   "description": "长篇小说转AI漫剧剧本与全资产工作台（V72终极版）",
   "author": {
     "name": "Antigravity Studio"
