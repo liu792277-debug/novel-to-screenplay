@@ -48,7 +48,11 @@ BARE_GENERIC_SPEAKERS = {
     '路人甲', '路人乙', '路人丙', '网友甲', '网友乙', '网友丙', '观众甲', '观众乙',
 }
 GROUP_SPEAKER_RE = re.compile(r'(群像|群体|·成员|成员[0-9一二三四五六七八九十]+$)')
-CARD_SUMMARY_RE = re.compile(r'(商议后|商量后|解释后|交流后|激战后|战斗结束|合作达成|成功拿下|问题解决|一番.+后)')
+CARD_SUMMARY_RE = re.compile(
+    r'(商议后|商量后|解释后|交流后|激战后|战斗结束|合作达成|成功拿下|问题解决|一番.+后'
+    r'|卖断货|售罄|开业日|开张日|简朴送别|送别.{0,4}(?:后|次日)|安详辞世|辞世|去世|离世'
+    r'|团圆宴|庆功宴|庆典|进城小住|小住|熄去|大胜|落幕|散场|大婚|葬礼)'
+)
 PAREN_ACTION_RE = re.compile(
     r'(走到|走近|走上前|转身|转头看|递给|接过|掏出|拿出|推开|关上|举起|放下|拍桌|踹翻|冲向|跑向|低头看手机|刷着手机|指向)'
 )
@@ -138,7 +142,7 @@ def validate(
             if not is_scene(previous) or not is_scene(following):
                 fail(card_line_no, 'standalone_neighbors', '独立画面文字必须位于两个完整两行表头剧情RECORD之间，不能在首尾或连续出现')
             if CARD_SUMMARY_RE.search(card_content):
-                fail(card_line_no, 'card_plot_summary', f'画面文字仅允许定位时间/地点/闪回，严禁概括剧情过程或结果：【{card_content}】')
+                fail(card_line_no, 'card_plot_summary', f'转场抬头只准写时间和空间（及闪回标识），严禁写具体事件、活动名或剧情结果，请将事件直接写成剧情：【{card_content}】')
             if '闪回' not in card_content and '回到现实' not in card_content and CROSS_SEASON_CARD_RE.search(card_content):
                 saw_season_jump_card = True
                 snow_active_scenes.clear()
