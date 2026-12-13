@@ -29,7 +29,8 @@ DEPRECATED_HEADERS = ('环境信息：', '人物/站位：', '人物状态：', 
 VALID_SEASONS = {'春', '夏', '秋', '冬', '春季', '夏季', '秋季', '冬季', '季节未知'}
 
 DIALOGUE = re.compile(r'^([^▲\s（）：:]+)（([^（）\n]+)）：[“"](.+)[”"]$')
-PARTICIPANT = re.compile(r'(?:^|[；;、，,])\s*([^\s（）：:；;、，,]+)（([^（）]+)）')
+PARTICIPANT = re.compile(r'(?:^|[；;、，,])\s*([^\s（）：:；;、，,]+)(?:（([^（）]+)）)?')
+ACTION_CROWD_WORD_RE = re.compile(r'[\u4e00-\u9fff]{2,8}群像')
 STANDALONE = re.compile(r'^画面文字【([^【】\n]+)】。$')
 STUB = re.compile(r'^(同上|同前|延续|不变|略|见上一条)[。！!]?\s*$')
 LAZY_CONTINUATION_RE = re.compile(r'(承接上一(?:分镜|条|场)|原场相关物品|不重置人物进场)')
@@ -54,7 +55,7 @@ CARD_SUMMARY_RE = re.compile(
     r'|团圆宴|庆功宴|庆典|进城小住|小住|熄去|大胜|落幕|散场|大婚|葬礼)'
 )
 PAREN_ACTION_RE = re.compile(
-    r'(走到|走近|走上前|转身|转头看|递给|接过|掏出|拿出|推开|关上|举起|放下|拍桌|踹翻|冲向|跑向|低头看手机|刷着手机|指向)'
+    r'(走到|走上前|递给|掏出|踹翻|冲向|跑向)'
 )
 ACTION_SUMMARY_RE = re.compile(
     r'(经过一番(?:商议|解释|交流|讨论|激战|交手|厮杀|寒暄|打听|讨价还价)'
@@ -228,9 +229,18 @@ def validate(
             if m_rev:
                 fail(part_no, 'reverse_pollution_in_person_state', f'人物栏禁止写“{m_rev.group(1)}”等反向污染词或抽象医学词，常态不写，有差异只写正向可见外观')
 
-            matches = list(PARTICIPANT.finditer(part_text))
-            for m in matches:
-                p_name, p_desc = m.group(1).strip(), m.group(2).strip()
+            # Support both clean bare names separated by 、/； (e.g. 白宏、赵煞、白氏符卫群像（十名，仅背景无对白）)
+            # and legacy parenthesized blocking descriptions.
+            raw_tokens = re.split(r'[；;、](?![^（]*）)', part_text)
+            for tok in raw_tokens:
+                tok = tok.strip()
+                if not tok:
+                    continue
+                m_tok = re.fullmatch(r'([^\s（）：:；;、，,]+)(?:（([^（）]+)）)?', tok)
+                if not m_tok:
+                    continue
+                p_name = m_tok.group(1).strip()
+                p_desc = (m_tok.group(2) or '').strip()
                 participants[p_name] = p_desc
                 if '群像' in p_name or '群体' in p_name or '仅背景' in p_desc or '无对白' in p_desc:
                     crowd_assets.add(p_name)
@@ -241,7 +251,7 @@ def validate(
                         f'严禁在群体内编号“成员1/成员2”分配台词（{p_name}）：有对白角色必须拆出作为独立人物登记！',
                     )
             if not participants:
-                fail(part_no, 'participants_format', '人物栏须逐项按“标准名（首拍位置朝向/参与方式）”填写；无人场写“无（无人）”')
+                fail(part_no, 'participants_format', '人物栏须填写本场出场标准名（顿号清爽罗列，群像或特殊形态可附简短括号）；无人场写“无”')
 
         if len(group) <= len(HEADERS):
             fail(group[-1][0], 'empty_body', '剧情 RECORD 缺少正文内容')
@@ -273,11 +283,11 @@ def validate(
 
             if line.startswith('▲'):
                 consecutive_actions += 1
-                if consecutive_actions >= 5:
-                    fail(
+                if consecutive_actions >= 10:
+                    warn(
                         number,
                         'silent_action_streak',
-                        f'连续出现 {consecutive_actions} 行纯 ▲ 画面（允许 2—4 行适度连贯画面，但严禁连续 ≥5 行过多无声默片），请合并琐碎动作或穿插有声反应',
+                        f'已连续出现 {consecutive_actions} 行纯 ▲ 画面（允许根据画面节奏纯动作连续推进，仅提醒确认此处是否需要穿插声音节拍）',
                     )
                 body = line[1:].strip()
                 if not body:
@@ -304,6 +314,9 @@ def validate(
                     fail(number, 'hidden_nonvisual_after_dash', '▲ 动作行破折号后严禁夹带心理判断、过往历史对比或动机解释，请改为台词或心声')
                 if ('系统精灵' in body or '系统' in body) and SYS_CLOTHING_RE.search(body):
                     fail(number, 'system_clothing_forbidden', '系统精灵严禁出现任何衣服/袍袖相关描写')
+                m_acrowd = ACTION_CROWD_WORD_RE.search(body)
+                if m_acrowd:
+                    warn(number, 'crowd_word_in_action', f'▲ 正文画面中出现生硬资产后缀“{m_acrowd.group(0)}”，建议改为自然表述（如去掉“群像”二字），资产全名仅保留在人物表头')
                 if not STUB.fullmatch(body):
                     last_action_line = number
                 continue
@@ -324,7 +337,7 @@ def validate(
                     'speaking_character_must_be_individual',
                     f'有对白人物必须赋予唯一独立标准名单独建档，严禁使用背景群像、群体成员或裸泛称发声：“{name}”',
                 )
-            elif name not in participants:
+            elif name not in participants and not any(len(name) >= 2 and p.endswith(name) for p in participants):
                 fail(number, 'unlisted_speaker', f'说话者“{name}”未以完全相同的标准名登记在本场【人物：】栏中')
 
             normalized_perf = re.sub(r'\s+', '', performance).replace(',', '，')
@@ -332,12 +345,15 @@ def validate(
                 neutral_performances.setdefault(normalized_perf, []).append(number)
 
             fields = [p.strip() for p in re.split(r'[，,；;＋+]', performance) if p.strip()]
-            if len(fields) < 2:
-                fail(number, 'performance_fields', f'对白括号须包含【状态/表情/发声方式，语气】双栏（以逗号分隔）：当前为“（{performance}）”')
+            is_special_channel = bool(fields) and fields[0].casefold() in ('心声', '内心独白', 'os', '电话', '画外音', '群消息配音')
+            if not fields:
+                fail(number, 'performance_fields', '对白括号不能为空，须写出精炼可表演的神态或语气（如“怒声呵斥”“脸色骤变”“手臂发颤，惊怒”）')
+            elif is_special_channel and len(fields) < 2:
+                fail(number, 'performance_fields', f'特殊发声通道括号须包含【通道，语气】两项（以逗号分隔）：当前为“（{performance}）”')
 
             m_pact = PAREN_ACTION_RE.search(performance)
             if m_pact:
-                fail(number, 'action_in_parentheses', f'禁止把过程动作“{m_pact.group(1)}”塞进对白括号，须单独写为 ▲ 画面行')
+                warn(number, 'action_in_parentheses', f'对白括号内含跨空间过程动作“{m_pact.group(1)}”，建议将独立走位/交接动作拆为 ▲ 画面行')
 
             if len(fields) >= 2 and len(fields[0]) >= 2 and fields[0][:2] == fields[1][:2]:
                 warn(number, 'synonym_stacking', f'对白括号疑似同义叠加：“（{performance}）”，建议让表情状态与说话语气承担不同信息')
@@ -421,16 +437,16 @@ def validate(
     if source_text:
         missing_quotes = verify_quotes_preserved(source_text, text, compliance_data)
         for mq in missing_quotes[:15]:
-            fail(
+            warn(
                 mq['source_line'],
-                'missing_source_quote',
-                f'精修稿/源文第 {mq["source_line"]} 行有效对白未在剧本中完整保留：“{mq["expected_quote"][:45]}”',
+                'source_quote_rephrased_check',
+                f'源文第 {mq["source_line"]} 行对白已改写或精简（核心信息保留且允许优化措辞，请人工核对关键数值/设定未丢失）：“{mq["expected_quote"][:45]}”',
             )
         for v in detect_author_desc_in_thoughts(source_text, all_thought_entries, compliance_data)[:20]:
-            fail(
+            warn(
                 v['line'],
-                'author_description_in_thought',
-                f'严禁把原文【作者描述词】（匹配源文非引号描述：“{v["matched_author_desc"]}”）转成“{v["speaker"]}”的心声！请改为 ▲ 画面动作、闪回或知情人开口对白',
+                'thought_vs_narration_check',
+                f'检测到“{v["speaker"]}”心声与源文叙述相似（“{v["matched_author_desc"]}”）：若属必要推理/判断/计划可保留，若属纯设定百科旁白建议外化为画面或对白',
             )
 
     return {

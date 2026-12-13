@@ -87,10 +87,19 @@ def parse_screenplay_assets(text: str) -> dict:
             sc_entry['environments'].append(env_info)
         sc_entry['records'].append(scene_no)
 
-        for m in PARTICIPANT.finditer(part_text):
-            p_name, p_pos = m.group(1).strip(), m.group(2).strip()
+        scene_participants: list[str] = []
+        raw_tokens = re.split(r'[；;、](?![^（]*）)', part_text)
+        for tok in raw_tokens:
+            tok = tok.strip()
+            if not tok:
+                continue
+            m = re.fullmatch(r'([^\s（）：:；;、，,]+)(?:（([^（）]+)）)?', tok)
+            if not m:
+                continue
+            p_name, p_pos = m.group(1).strip(), (m.group(2) or '').strip()
             if p_name == '无':
                 continue
+            scene_participants.append(p_name)
             entry = characters.setdefault(p_name, {
                 'name': p_name,
                 'first_record': scene_no,
@@ -106,7 +115,8 @@ def parse_screenplay_assets(text: str) -> dict:
                 entry['records'].append(scene_no)
             if clean_scene_key not in entry['scenes']:
                 entry['scenes'].append(clean_scene_key)
-            entry['positions'].append(f'R{scene_no}:{p_pos}')
+            if p_pos:
+                entry['positions'].append(f'R{scene_no}:{p_pos}')
             if '群像' in p_name or '群体' in p_name or '仅背景' in p_pos or '无对白' in p_pos:
                 entry['marked_silent_crowd'] = True
             if '群消息配音' in p_pos:
@@ -119,6 +129,10 @@ def parse_screenplay_assets(text: str) -> dict:
             if not dm:
                 continue
             sp_name, perf, _ = dm.groups()
+            if sp_name not in scene_participants:
+                matched_full = next((p for p in scene_participants if len(sp_name) >= 2 and p.endswith(sp_name)), None)
+                if matched_full:
+                    sp_name = matched_full
             entry = characters.setdefault(sp_name, {
                 'name': sp_name,
                 'first_record': scene_no,
