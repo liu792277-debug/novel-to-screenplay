@@ -162,7 +162,7 @@ def validate(
             elif line != line.strip():
                 fail(number, 'whitespace', '行首尾不能有多余空白字符')
             if line.startswith(DEPRECATED_HEADERS):
-                fail(number, 'deprecated_header_line', f'V72 已精简为【场景：+ 人物：】两行全能表头，请删除旧版冗余行：“{line.split("：")[0]}：”')
+                fail(number, 'deprecated_header_line', f'V72 已精简为【场景：+ 人物：】两行清爽表头，请删除旧版冗余行：“{line.split("：")[0]}：”')
 
         # Check 2-line header: 场景： + 人物：
         for i, prefix in enumerate(HEADERS):
@@ -217,7 +217,7 @@ def validate(
                             f'场景“{clean_loc}”前场已有下雪/积雪，本场雪停后仍处冬季却漏写持续地表/窗外积雪状态（如“雪后初晴，地面与屋顶积雪未化”），会导致画面突变为无雪绿景！',
                         )
 
-        # Validate Line 2: 人物：【标准名（第0秒定格站位朝向，可选客观状态）...】
+        # Validate Line 2: 人物：【独立角色全称、某背景群像（若干名，仅背景无对白）】
         participants: dict[str, str] = {}
         crowd_assets: set[str] = set()
         if len(group) > 1 and group[1][1].startswith(HEADERS[1]):
@@ -229,7 +229,7 @@ def validate(
             if m_rev:
                 fail(part_no, 'reverse_pollution_in_person_state', f'人物栏禁止写“{m_rev.group(1)}”等反向污染词或抽象医学词，常态不写，有差异只写正向可见外观')
 
-            # Support both clean bare names separated by 、/； (e.g. 白宏、赵煞、白氏符卫群像（十名，仅背景无对白）)
+            # Support both clean bare names separated by 、/； (e.g. 角色A、角色B、某背景群像（十名，仅背景无对白）)
             # and legacy parenthesized blocking descriptions.
             raw_tokens = re.split(r'[；;、](?![^（]*）)', part_text)
             for tok in raw_tokens:
@@ -393,7 +393,7 @@ def validate(
 
         scene_dialogue_counts.append(scene_dialogues)
 
-    # Global Scene Name Consistency Audit: detect micro-zone suffix splitting (e.g. 吉祥小学操场 vs 吉祥小学操场高台)
+    # Global Scene Name Consistency Audit: detect micro-zone suffix splitting (e.g. 某学校操场 vs 某学校操场高台)
     scene_names_list = sorted(seen_scene_bases.keys(), key=len)
     for idx_a, base_a in enumerate(scene_names_list):
         for base_b in scene_names_list[idx_a + 1 :]:
@@ -457,7 +457,7 @@ def validate(
         'total_dialogues': sum(scene_dialogue_counts),
         'errors': errors,
         'warnings': warnings,
-        'scope': 'V72两行全能表头、全局场景一致性、独立发声角色红线、系统精灵规范、现实名/五角星合规与源文台词保真校验',
+        'scope': 'V72两行清爽表头、全局场景一致性、独立发声角色红线、系统精灵规范、现实名/五角星合规与核心对白信息留存校验',
     }
 
 

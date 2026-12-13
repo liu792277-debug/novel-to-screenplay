@@ -115,7 +115,7 @@ def main() -> None:
     result = smart_split_screenplay(raw, target_chars=args.target_chars)
     out_path = args.output or args.input_file
     out_path.write_text(result, encoding='utf-8')
-    print(f'已完成自然气口智能切分并补全两行全能表头：{out_path}')
+    print(f'已完成自然气口智能切分并补全两行清爽表头：{out_path}')
 
 
 if __name__ == '__main__':

@@ -19,7 +19,7 @@ from compliance_rules import (  # noqa: E402
 
 CHAPTER_SEP = '_::~CHAPTER::~_'
 CHAPTER_HEADING_RE = re.compile(r'^\s*第[零一二三四五六七八九十百千万0-9]+[章节回卷]\b.*$')
-SCREENPLAY_LEAK_RE = re.compile(r'^(场景：|环境信息：|人物/站位：|人物状态：|关键物品：|▲|_::~RECORD::~_|_::~OUTPUT_START::~_)')
+SCREENPLAY_LEAK_RE = re.compile(r'^(场景：|人物：|环境信息：|人物/站位：|人物状态：|关键物品：|▲|_::~RECORD::~_|_::~OUTPUT_START::~_)')
 MECHANICAL_SYS_RE = re.compile(r'(冰冷的?机械音|机械提示音|电子合成音|脑海(?:里|中)(?:突然)?响起.*提示音)')
 MUTED_DANMAKU_RE = re.compile(r'(弹幕(?:瞬间)?刷屏[：:]?\s*【|评论区(?:显示)?[：:]?\s*【)')
 OMNISCIENT_SUMMARY_RE = re.compile(
@@ -119,10 +119,10 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
     if source_text:
         missing_quotes = verify_quotes_preserved(source_text, refined_text, compliance_data)
         for mq in missing_quotes[:15]:
-            fail(
+            warn(
                 mq['source_line'],
-                'missing_original_quote',
-                f'原文第 {mq["source_line"]} 行双引号内容未在精修稿中完整保真保留：“{mq["expected_quote"][:45]}”',
+                'source_quote_rephrased_check',
+                f'原文第 {mq["source_line"]} 行对白已调整措辞（核心六条允许顺口优化，请人工确认核心信息与数值无丢失）：“{mq["expected_quote"][:45]}”',
             )
 
         # Check Stage 1 explicit OS quotes to ensure author descriptions were NOT stuffed into fake OS
@@ -132,10 +132,10 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
             for m_os in s1_os_re.finditer(ln):
                 s1_thoughts.append((lno, m_os.group(1), m_os.group(2)))
         for v in detect_author_desc_in_thoughts(source_text, s1_thoughts, compliance_data)[:15]:
-            fail(
+            warn(
                 v['line'],
-                'author_description_in_thought',
-                f'严禁把原文【作者描述词】（匹配片段：“{v["matched_author_desc"]}”）套上引号转成“{v["speaker"]}”的心声！请改为物理动作画面、闪回或知情人开口对白',
+                'thought_vs_narration_check',
+                f'“{v["speaker"]}”心声与原文叙述片段（“{v["matched_author_desc"]}”）较接近；若属合理推理/判断/计划可保留，若为百科科普建议外化',
             )
 
         src_chaps = split_raw_chapters(source_text)
@@ -172,7 +172,7 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('refined_file', type=Path, help='第一阶段精修小说正文 txt/md')
-    parser.add_argument('--source', type=Path, default=None, help='原始小说正文 txt/md（用于核对原台词100%%保真与各章防缩水）')
+    parser.add_argument('--source', type=Path, default=None, help='原始小说正文 txt/md（用于核对核心对白留存与各章防缩水）')
     parser.add_argument('--compliance', type=Path, default=None, help='已确认的 01_合规与现实别名映射表.json')
     args = parser.parse_args()
 

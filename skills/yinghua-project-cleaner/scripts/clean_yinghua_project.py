@@ -247,7 +247,7 @@ def parse_prompt_ref_tags(prompt_text: str, entities: Dict[str, dict]) -> dict:
         "loc_ids": List[str],
         "item_ids": List[str],
         "ref_items": List[dict],
-        "tag_summary": List[str],  # ["@图1 李薇（医院）", ...]
+        "tag_summary": List[str],  # ["@图1 角色乙（医院）", ...]
       }
     """
     text = (prompt_text or "").strip()
@@ -273,7 +273,7 @@ def parse_prompt_ref_tags(prompt_text: str, entities: Dict[str, dict]) -> dict:
 
     def extract_line_tags(line_val: str) -> List[Tuple[int, str]]:
         tags: List[Tuple[int, str]] = []
-        # 支持使用中文逗号、英文逗号、顿号分隔，但注意保留实体名内部括号（如 李薇（医院））
+        # 支持使用中文逗号、英文逗号、顿号分隔，但注意保留实体名内部括号（如 角色乙（医院））
         # 用正则直接匹配所有 `@图(\d+)\s+` 的起始位置进行切片，防止道具名内部自带顿号（如 `旧眼镜盒、折叠红包与小布零钱包`）被误切裂！
         matches = list(re.finditer(r"@图(\d+)\s+", line_val))
         for i, m in enumerate(matches):
@@ -689,16 +689,16 @@ def run_self_test() -> int:
             json.dump({
                 "next_character_id": 10,
                 "characters": [
-                    {"character_id": "1", "name": "李朵", "alias": "朵朵", "reference_items": [{"path": "character_images/c1.png", "media_type": "image"}]},
-                    {"character_id": "2", "name": "李薇（医院）", "alias": "", "reference_items": [{"path": os.path.join(tmp, "character_images", "c2.png"), "media_type": "image"}]},
-                    {"character_id": "3", "name": "王大刚", "alias": "", "reference_items": [{"path": "character_images/c3.png", "media_type": "image"}]},
+                    {"character_id": "1", "name": "角色甲", "alias": "甲甲", "reference_items": [{"path": "character_images/c1.png", "media_type": "image"}]},
+                    {"character_id": "2", "name": "角色乙（医院）", "alias": "", "reference_items": [{"path": os.path.join(tmp, "character_images", "c2.png"), "media_type": "image"}]},
+                    {"character_id": "3", "name": "角色丙", "alias": "", "reference_items": [{"path": "character_images/c3.png", "media_type": "image"}]},
                 ],
             }, f, ensure_ascii=False)
         with open(os.path.join(tmp, "locations.json"), "w", encoding="utf-8") as f:
             json.dump({
                 "next_location_id": 5,
                 "locations": [
-                    {"location_id": "10", "name": "江城医院病房", "alias": "", "reference_items": [{"path": "location_images/l10.png", "media_type": "image"}]},
+                    {"location_id": "10", "name": "某医院单人病房", "alias": "", "reference_items": [{"path": "location_images/l10.png", "media_type": "image"}]},
                 ],
             }, f, ensure_ascii=False)
         with open(os.path.join(tmp, "items.json"), "w", encoding="utf-8") as f:
@@ -730,8 +730,8 @@ def run_self_test() -> int:
         # 镜 1：参考图颠倒 (c1 在前 c2 在后 + 多余电话角色 c3 + 双倍重复路径) + 带顿号道具名
         p1 = make_panel(
             "shot1",
-            "场景：【内 江城医院病房｜冬｜下午｜柔光】\n▲测试正片",
-            "总时长：约23秒\n角色：@图1  李薇（医院），@图2  李朵，王大刚（仅电话声）\n场景：@图3  江城医院病房\n物品：@图4  旧眼镜盒、折叠红包与小布零钱包，木桌",
+            "场景：【内 某医院单人病房｜冬｜下午｜柔光】\n▲测试正片",
+            "总时长：约23秒\n角色：@图1  角色乙（医院），@图2  角色甲，角色丙（仅电话声）\n场景：@图3  某医院单人病房\n物品：@图4  旧眼镜盒、折叠红包与小布零钱包，木桌",
             ["1", "2", "3"],
             ["10"],
             ["20"],
@@ -740,8 +740,8 @@ def run_self_test() -> int:
         # 镜 2：纯转场字卡，带残留提示词和参考图
         p2 = make_panel(
             "shot2",
-            "画面文字【次日清晨，幸福便利店】。",
-            "角色：无\n场景：@图1  江城医院病房\n物品：无",
+            "画面文字【次日清晨，某便利店门前】。",
+            "角色：无\n场景：@图1  某医院单人病房\n物品：无",
             [],
             ["10"],
             [],
@@ -751,8 +751,8 @@ def run_self_test() -> int:
         # 镜 3：含画面文字但同时含 ▲ 动作的正片镜（绝不能当转场误清空，且绝对路径已对齐时零改动！）
         p3 = make_panel(
             "shot3",
-            "画面文字【回忆】。\n▲李朵推门走入病房。",
-            "总时长：约12秒\n角色：@图1  李朵\n场景：@图2  江城医院病房\n物品：无",
+            "画面文字【回忆】。\n▲角色甲推门走入病房。",
+            "总时长：约12秒\n角色：@图1  角色甲\n场景：@图2  某医院单人病房\n物品：无",
             ["1"],
             ["10"],
             [],
@@ -766,17 +766,17 @@ def run_self_test() -> int:
         p4 = make_panel(
             "shot4",
             "▲未建档角色测试",
-            "角色：@图1  未建档神秘人\n场景：@图2  江城医院病房\n物品：无",
+            "角色：@图1  未建档神秘人\n场景：@图2  某医院单人病房\n物品：无",
             ["1"],
             ["10"],
             [],
             [{"path": os.path.join(tmp, "character_images", "c1.png"), "media_type": "image"}],
         )
-        # 镜 5：用户在角色行末尾补加跨行 @图3 李朵正常装（编号集合 1..3 完整，自动按编号排到 @图3 并回退匹配『李朵』）
+        # 镜 5：用户在角色行末尾补加跨行 @图3 角色甲正常装（编号集合 1..3 完整，自动按编号排到 @图3 并回退匹配『角色甲』）
         p5 = make_panel(
             "shot5",
             "▲跨行补加编号测试",
-            "角色：@图1  李薇（医院），@图3  李朵正常装\n场景：@图2  江城医院病房\n物品：无",
+            "角色：@图1  角色乙（医院），@图3  角色甲正常装\n场景：@图2  某医院单人病房\n物品：无",
             ["1", "2"],
             ["10"],
             [],
