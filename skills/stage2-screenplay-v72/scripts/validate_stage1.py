@@ -9,16 +9,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from story_review import review_chapters  # noqa: E402
+from scan_compliance import CHAPTER_HEADING_RE, CHAPTER_SEP, chapter_bodies, novel_minor_redlines  # noqa: E402
 from compliance_rules import (  # noqa: E402
     detect_author_desc_in_thoughts,
     load_compliance_map,
-    scan_minor_context_redlines,
     scan_text_compliance,
     verify_quotes_preserved,
 )
 
-CHAPTER_SEP = '_::~CHAPTER::~_'
-CHAPTER_HEADING_RE = re.compile(r'^\s*第[零一二三四五六七八九十百千万0-9]+[章节回卷]\b.*$')
 SCREENPLAY_LEAK_RE = re.compile(r'^(场景：|人物：|环境信息：|人物/站位：|人物状态：|关键物品：|▲|_::~RECORD::~_|_::~OUTPUT_START::~_)')
 MECHANICAL_SYS_RE = re.compile(r'(冰冷的?机械音|机械提示音|电子合成音|脑海(?:里|中)(?:突然)?响起.*提示音)')
 MUTED_DANMAKU_RE = re.compile(r'(弹幕(?:瞬间)?刷屏[：:]?\s*【|评论区(?:显示)?[：:]?\s*【)')
@@ -37,22 +36,7 @@ OUTFIT_FABRICATION_RE = re.compile(
 
 
 def split_raw_chapters(raw_text: str) -> list[str]:
-    if CHAPTER_SEP in raw_text:
-        return [c.strip() for c in raw_text.split(CHAPTER_SEP) if c.strip()]
-    parts: list[str] = []
-    cur: list[str] = []
-    for line in raw_text.splitlines():
-        if CHAPTER_HEADING_RE.match(line) and cur:
-            body = '\n'.join(cur).strip()
-            if body:
-                parts.append(body)
-            cur = []
-        else:
-            cur.append(line)
-    body = '\n'.join(cur).strip()
-    if body:
-        parts.append(body)
-    return parts
+    return [body for _, _, body in chapter_bodies(raw_text)]
 
 
 def validate_stage1(refined_text: str, source_text: str | None = None, compliance_data: dict | None = None) -> dict:
@@ -65,10 +49,26 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
     def warn(line: int, code: str, message: str) -> None:
         warnings.append({'line': line, 'code': code, 'message': message})
 
-    lines = refined_text.removeprefix('\ufeff').splitlines()
+    refined_text = refined_text.removeprefix('\ufeff')
+    lines = refined_text.splitlines()
     if not lines or not refined_text.strip():
         fail(1, 'empty_file', '精修稿内容为空')
-        return {'ok': False, 'errors': errors, 'warnings': warnings}
+        partial = scan_text_compliance(refined_text, compliance_data)
+        return {'ok': False, 'story_review': review_chapters(refined_text), 'wording_review': partial['wording_review'], 'errors': errors, 'warnings': warnings}
+
+    # 校验每个边界后再统计字数。过滤空字符串会隐藏首尾空章、连续分隔及全稿只剩分隔的情况。
+    has_body = False
+    for line_no, line in enumerate(lines, 1):
+        if CHAPTER_SEP in line:
+            if line.strip() != CHAPTER_SEP:
+                fail(line_no, 'inline_chapter_separator', f'{CHAPTER_SEP} 必须单独成行')
+            elif not has_body:
+                fail(line_no, 'empty_chapter', '章节分隔符前缺少正文')
+            has_body = False
+        elif line.strip() and not CHAPTER_HEADING_RE.match(line):
+            has_body = True
+    if not has_body:
+        fail(len(lines), 'empty_chapter', '末章缺少正文')
 
     # 1. Check leaked screenplay symbols, mechanical system voice, muted danmaku walls, omniscient summaries, wall-of-text
     for line_no, line in enumerate(lines, 1):
@@ -100,29 +100,25 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
         fail(hit_lines[0], 'residual_profanity', f'精修稿残留纯粹脏话“{term}”（行 {hit_lines}），须净化为干净狠话或物理动作')
     for term, hit_lines in scan_res.get('sensitive_gaze_hits', {}).items():
         fail(hit_lines[0], 'forbidden_sensitive_gaze_or_attire', f'精修稿严禁残留易诱发敏感部位性化凝视、哺乳特写或低俗贴身着装的词：“{term}”（行 {hit_lines}）')
-    whitelist_set = set((compliance_data or {}).get('whitelist_terms', []))
-    numbered_lines = list(enumerate(lines, 1))
-    # Scan minor redlines in 25-line sliding windows to localize minor scenes accurately
-    seen_minor_hits: set[tuple[int, str]] = set()
-    for start_idx in range(0, len(numbered_lines), 15):
-        window = numbered_lines[start_idx : start_idx + 25]
-        for mv in scan_minor_context_redlines(window, whitelist_set):
-            key = (mv['line'], mv['hit'])
-            if key not in seen_minor_hits:
-                seen_minor_hits.add(key)
-                fail(mv['line'], 'copyright_minor_redline', mv['message'])
+    for mv in novel_minor_redlines(refined_text, compliance_data or {}):
+        fail(mv['line'], 'copyright_minor_redline', mv['message'])
     for issue in scan_res['mapping_issues']:
         fail(1, 'mapping_rare_or_real', issue['issue'])
 
     # 3. Source comparison: quote preservation + chapter count + anti-shrinkage check
     chapter_stats: list[dict] = []
-    if source_text:
+    if source_text is not None and not source_text.strip():
+        fail(1, 'empty_source', '原文为空，无法比对')
+    elif source_text:
         missing_quotes = verify_quotes_preserved(source_text, refined_text, compliance_data)
         for mq in missing_quotes[:15]:
+            short = mq.get('short_cues')
+            note = (f'短句“{"、".join(short)}”未单独匹配，请核对肯否、语气和人物立场。'
+                    if short else '允许顺口改写，请核对核心信息与数值。')
             warn(
                 mq['source_line'],
                 'source_quote_rephrased_check',
-                f'原文第 {mq["source_line"]} 行对白已调整措辞（核心六条允许顺口优化，请人工确认核心信息与数值无丢失）：“{mq["expected_quote"][:45]}”',
+                f'原文第 {mq["source_line"]} 行“{mq["expected_quote"][:45]}”未完整匹配。{note}',
             )
 
         # Check Stage 1 explicit OS quotes to ensure author descriptions were NOT stuffed into fake OS
@@ -139,8 +135,8 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
             )
 
         src_chaps = split_raw_chapters(source_text)
-        ref_chaps = [c.strip() for c in refined_text.split(CHAPTER_SEP) if c.strip()]
-        if len(src_chaps) > 1 and len(ref_chaps) != len(src_chaps):
+        ref_chaps = [c.strip() for c in refined_text.split(CHAPTER_SEP)]
+        if len(ref_chaps) != len(src_chaps):
             fail(
                 1,
                 'chapter_separator_mismatch',
@@ -163,6 +159,8 @@ def validate_stage1(refined_text: str, source_text: str | None = None, complianc
 
     return {
         'ok': not errors,
+        'story_review': review_chapters(refined_text),
+        'wording_review': scan_res['wording_review'],
         'chapter_stats': chapter_stats,
         'errors': errors,
         'warnings': warnings,
@@ -176,9 +174,18 @@ def main() -> None:
     parser.add_argument('--compliance', type=Path, default=None, help='已确认的 01_合规与现实别名映射表.json')
     args = parser.parse_args()
 
-    refined_text = args.refined_file.read_text(encoding='utf-8-sig')
-    source_text = args.source.read_text(encoding='utf-8-sig') if args.source and args.source.exists() else None
-    compliance_data = load_compliance_map(args.compliance)
+    try:
+        refined_text = args.refined_file.read_text(encoding='utf-8-sig')
+    except (OSError, UnicodeError) as exc:
+        parser.error(f'无法读取精修稿：{exc}')
+    try:
+        source_text = args.source.read_text(encoding='utf-8-sig') if args.source is not None else None
+    except (OSError, UnicodeError) as exc:
+        parser.error(f'无法读取 --source 指定的原文：{exc}')
+    try:
+        compliance_data = load_compliance_map(args.compliance)
+    except (OSError, ValueError) as exc:
+        parser.error(f'无法读取 --compliance 指定的映射表 {args.compliance}：{exc}')
 
     result = validate_stage1(refined_text, source_text=source_text, compliance_data=compliance_data)
     print(json.dumps(result, ensure_ascii=False, indent=2))

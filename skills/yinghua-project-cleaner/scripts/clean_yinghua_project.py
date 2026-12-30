@@ -11,6 +11,7 @@
 import argparse
 import base64
 import json
+import ntpath
 import os
 import pickle
 import pickletools
@@ -189,7 +190,7 @@ def is_pure_transition_card(paperwork: str) -> bool:
 
 
 def load_project_entities(proj_dir: str) -> Dict[str, dict]:
-    """读取工程三大资产 JSON，建立按 ID 索引与按 (精确名称 / 别名) 反查表。"""
+    """每类保留名称与别名的全部候选，引用到冲突项时才跳过该镜。"""
     specs = [
         ("char", "characters.json", "characters", "character_id"),
         ("loc", "locations.json", "locations", "location_id"),
@@ -199,16 +200,19 @@ def load_project_entities(proj_dir: str) -> Dict[str, dict]:
     for kind, filename, list_key, id_key in specs:
         fp = os.path.join(proj_dir, filename)
         by_id: Dict[str, dict] = {}
-        by_name: Dict[str, str] = {}
-        by_alias: Dict[str, str] = {}
+        candidates: Dict[str, Set[str]] = {}
+        duplicate_ids: Set[str] = set()
         if os.path.isfile(fp):
-            with open(fp, "r", encoding="utf-8") as f:
+            with open(fp, "r", encoding="utf-8-sig") as f:
                 raw = json.load(f)
             entries = raw.get(list_key, []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
             for ent in entries:
                 if not isinstance(ent, dict):
                     continue
-                eid = str(ent.get(id_key) or ent.get("id") or "").strip()
+                raw_id = ent.get(id_key)
+                if raw_id is None or raw_id == "":
+                    raw_id = ent.get("id")
+                eid = str(raw_id).strip() if raw_id is not None else ""
                 ename = str(ent.get("name") or "").strip()
                 if not eid or not ename:
                     continue
@@ -218,161 +222,146 @@ def load_project_entities(proj_dir: str) -> Dict[str, dict]:
                     raw_path = str(ref_items[0].get("path") or "").strip()
                 elif ent.get("image_path"):
                     raw_path = str(ent.get("image_path")).strip()
-                # 统一规范化为工程内完整 Windows 绝对路径：映画纪年保存工程时按绝对路径比对 reference_items，使用绝对路径可 100% 避免软件自动追加双倍重复参考卡
                 abs_path = ""
                 if raw_path:
-                    p_norm = raw_path.replace("/", "\\")
-                    abs_path = os.path.normpath(p_norm if os.path.isabs(p_norm) else os.path.join(proj_dir, p_norm))
-                by_id[eid] = {"id": eid, "name": ename, "path": abs_path, "raw": ent}
-                by_name[ename] = eid
-                alias_str = str(ent.get("alias") or ent.get("aliases") or "").strip()
-                for al in re.split(r"[,，、;；]+", alias_str):
-                    al = al.strip()
-                    if al and al not in by_name and al not in by_alias:
-                        by_alias[al] = eid
-        result[kind] = {"by_id": by_id, "by_name": by_name, "by_alias": by_alias}
+                    local = raw_path.replace("\\", os.sep).replace("/", os.sep)
+                    if ntpath.splitdrive(raw_path)[0]:
+                        abs_path = ntpath.normpath(raw_path)
+                    else:
+                        abs_path = os.path.abspath(os.path.join(proj_dir, local))
+                if eid in by_id:
+                    duplicate_ids.add(eid)
+                else:
+                    by_id[eid] = {"id": eid, "name": ename, "path": abs_path, "raw": ent}
+                candidates.setdefault(ename, set()).add(eid)
+                for key in ("alias", "aliases"):
+                    for al in re.split(r"[,，、;；]+", str(ent.get(key) or "")):
+                        if al.strip():
+                            candidates.setdefault(al.strip(), set()).add(eid)
+        result[kind] = {"by_id": by_id, "candidates": candidates, "duplicate_ids": duplicate_ids}
     return result
 
 
+_HEADER = re.compile(r"^\s*(角色|场景|物品)\s*[：:](.*)$")
+_TAG = re.compile(r"[@＠][ \t]*图[ \t]*([0-9]*)")
+_KINDS = {"角色": "char", "场景": "loc", "物品": "item"}
+
+
+def _resolve_ids(raw_name: str, index: dict) -> Set[str]:
+    """首选完整角色造型，只有没有直接命中时才尝试原版支持的标注回退。"""
+    clean = re.sub(r"（(?:仅电话|仅声音|画外|未入画).*?）$", "", raw_name).strip()
+    base = re.sub(r"[（(]?(?:正常装|常服|原装)[）)]?$", "", clean).strip()
+    for key in (raw_name, clean, base):
+        if key and key in index["candidates"]:
+            return index["candidates"][key]
+    return set()
+
+
+def _split_header_tags(line: str) -> List[Tuple[int, str]]:
+    """先找所有标签再切片，空名称、残缺标签不能当作不存在。"""
+    matches = list(_TAG.finditer(line))
+    tags = []
+    for i, match in enumerate(matches):
+        digits = match.group(1)
+        if not digits or digits.startswith("0") or len(digits) > 9:
+            raise ValueError(f"无法识别的 @图 编号：{match.group()}")
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(line)
+        # 顿号仅在标签边界剔除，保留“旧眼镜盒、折叠红包”等原有资产名。
+        name = line[match.end():end].strip().rstrip("，,；;、").strip()
+        if not name or name[0] in "，,；;、":
+            raise ValueError(f"@图{digits} 缺少名称")
+        tags.append((int(digits), name))
+    return tags
+
+
 def parse_prompt_ref_tags(prompt_text: str, entities: Dict[str, dict]) -> dict:
-    """
-    解析提示词表头三行（角色： / 场景： / 物品：）中的 @图1..@图N 标签，并映射至工程资产 ID 与原生图片路径。
-    返回:
-      {
-        "ok": bool,
-        "has_header": bool,
-        "error": str,
-        "unresolved": List[str],
-        "char_ids": List[str],
-        "loc_ids": List[str],
-        "item_ids": List[str],
-        "ref_items": List[dict],
-        "tag_summary": List[str],  # ["@图1 角色乙（医院）", ...]
-      }
-    """
+    """仅在所有编号、实体和图片一一对应时产生整镜写回计划。"""
+    result = {
+        "ok": True, "has_header": False, "error": "", "unresolved": [],
+        "char_ids": [], "loc_ids": [], "item_ids": [], "ref_items": [], "tag_summary": [],
+    }
+
+    def skip(reason: str) -> dict:
+        result.update(ok=False, error=reason + "，已保留整镜原引用与勾选")
+        return result
+
     text = (prompt_text or "").strip()
     if not text:
-        return {"ok": True, "has_header": False, "error": "", "unresolved": [], "char_ids": [], "loc_ids": [], "item_ids": [], "ref_items": [], "tag_summary": []}
+        return result
 
-    role_m = re.search(r"^角色[：:](.*)$", text, re.MULTILINE)
-    loc_m = re.search(r"^场景[：:](.*)$", text, re.MULTILINE)
-    item_m = re.search(r"^物品[：:](.*)$", text, re.MULTILINE)
-
-    if not (role_m and loc_m and item_m):
-        return {
-            "ok": False,
-            "has_header": False,
-            "error": "提示词缺少标准『角色：/ 场景：/ 物品：』表头行",
-            "unresolved": [],
-            "char_ids": [],
-            "loc_ids": [],
-            "item_ids": [],
-            "ref_items": [],
-            "tag_summary": [],
-        }
-
-    def extract_line_tags(line_val: str) -> List[Tuple[int, str]]:
-        tags: List[Tuple[int, str]] = []
-        # 支持使用中文逗号、英文逗号、顿号分隔，但注意保留实体名内部括号（如 角色乙（医院））
-        # 用正则直接匹配所有 `@图(\d+)\s+` 的起始位置进行切片，防止道具名内部自带顿号（如 `旧眼镜盒、折叠红包与小布零钱包`）被误切裂！
-        matches = list(re.finditer(r"@图(\d+)\s+", line_val))
-        for i, m in enumerate(matches):
-            num = int(m.group(1))
-            start = m.end()
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(line_val)
-            chunk = line_val[start:end].strip()
-            # 去掉末尾分隔逗号，以及紧跟其后的非@图库外实体名（按中英文逗号切第一段）
-            first_seg = re.split(r"[，,；;]", chunk, maxsplit=1)[0].strip()
-            if first_seg:
-                tags.append((num, first_seg))
-        return tags
-
-    r_tags = extract_line_tags(role_m.group(1))
-    l_tags = extract_line_tags(loc_m.group(1))
-    i_tags = extract_line_tags(item_m.group(1))
-
-    all_tags = (
-        [("char", n, nm) for n, nm in r_tags]
-        + [("loc", n, nm) for n, nm in l_tags]
-        + [("item", n, nm) for n, nm in i_tags]
-    )
-
-    nums = [n for _, n, _ in all_tags]
-    if sorted(nums) != list(range(1, len(nums) + 1)):
-        return {
-            "ok": False,
-            "has_header": True,
-            "error": f"@图编号缺失或重复: {nums}",
-            "unresolved": [],
-            "char_ids": [],
-            "loc_ids": [],
-            "item_ids": [],
-            "ref_items": [],
-            "tag_summary": [f"@图{n} {nm}" for _, n, nm in all_tags],
-        }
-
-    # 严格按 @图1 -> @图2 -> ... -> @图N 编号升序构建 reference_items（兼容用户在角色行末尾补加 @图9 等跨行编号情况）
-    all_tags_sorted = sorted(all_tags, key=lambda x: x[1])
-
-    char_ids: List[str] = []
-    loc_ids: List[str] = []
-    item_ids: List[str] = []
-    ref_items: List[dict] = []
-    unresolved: List[str] = []
-    tag_summary: List[str] = []
-
-    for kind, n, raw_name in all_tags_sorted:
-        clean_name = re.sub(r"（(?:仅电话|仅声音|画外|未入画).*?）$", "", raw_name).strip()
-        base_fallback = re.sub(r"[（(]?(?:正常装|常服|原装)[）)]?$", "", clean_name).strip()
-        ent_idx = entities[kind]
-        eid = (
-            ent_idx["by_name"].get(raw_name)
-            or ent_idx["by_name"].get(clean_name)
-            or ent_idx["by_alias"].get(raw_name)
-            or ent_idx["by_alias"].get(clean_name)
-            or (ent_idx["by_name"].get(base_fallback) if base_fallback and base_fallback != clean_name else None)
-            or (ent_idx["by_alias"].get(base_fallback) if base_fallback and base_fallback != clean_name else None)
-        )
-        if not eid:
-            unresolved.append(f"@图{n} {raw_name}")
-            continue
-        ent_obj = ent_idx["by_id"][eid]
-        tag_summary.append(f"@图{n} {ent_obj['name']}")
-        if kind == "char" and eid not in char_ids:
-            char_ids.append(eid)
-        elif kind == "loc" and eid not in loc_ids:
-            loc_ids.append(eid)
-        elif kind == "item" and eid not in item_ids:
-            item_ids.append(eid)
-        if ent_obj["path"]:
-            ref_items.append({"path": ent_obj["path"], "media_type": "image"})
+    headers = {}
+    body_numbers = set()
+    for line in text.splitlines():
+        header = _HEADER.match(line)
+        if header:
+            label, value = header.groups()
+            result["has_header"] = True
+            if label in headers:
+                return skip(f"提示词表头重复：{label}")
+            headers[label] = value
         else:
-            unresolved.append(f"@图{n} {raw_name}（资产未绑定图片路径）")
+            # 正文可多次引用同一编号，但不能引用表头未声明的图片。
+            for token in _TAG.finditer(line):
+                body_numbers.add(token.group(1))
 
-    if unresolved:
-        return {
-            "ok": False,
-            "has_header": True,
-            "error": "存在资产库未命中或无图片的 @图 实体",
-            "unresolved": unresolved,
-            "char_ids": char_ids,
-            "loc_ids": loc_ids,
-            "item_ids": item_ids,
-            "ref_items": ref_items,
-            "tag_summary": tag_summary,
-        }
+    if headers.keys() != _KINDS.keys():
+        return skip("提示词缺少标准『角色：/ 场景：/ 物品：』表头行")
 
-    return {
-        "ok": True,
-        "has_header": True,
-        "error": "",
-        "unresolved": [],
-        "char_ids": char_ids,
-        "loc_ids": loc_ids,
-        "item_ids": item_ids,
-        "ref_items": ref_items,
-        "tag_summary": tag_summary,
-    }
+    tags = []
+    for label, kind in _KINDS.items():
+        try:
+            tags.extend((n, kind, name) for n, name in _split_header_tags(headers[label]))
+        except ValueError as exc:
+            return skip(f"{label}栏{exc}")
+    if not tags:
+        return skip("正片表头没有可核实的 @图 编号")
+    tags.sort(key=lambda row: row[0])
+    nums = [n for n, _, _ in tags]
+    if nums != list(range(1, len(tags) + 1)):
+        return skip(f"@图编号缺失或重复：{nums}")
+    missing = body_numbers.difference(map(str, nums))
+    if missing:
+        return skip("正文图号未在表头声明或缺少编号：" + "、".join("@图" + n for n in sorted(missing)))
+
+    resolved = []
+    seen_paths = {}
+    for n, kind, raw in tags:
+        index = entities[kind]
+        # 表头末尾允许列出未绑定的“角色丙（仅电话声）”等说明。
+        # 同时命中完整名称和逗号前名称时不能擅自决定取哪一张。
+        short = re.split(r"[，,；;]", raw, maxsplit=1)[0].strip()
+        ids = _resolve_ids(raw, index) | _resolve_ids(short, index)
+        if ids and "、" in short:
+            # 若“甲、乙”与“甲”均在库中，不能猜测顿号究竟属于名称还是分隔符。
+            ids |= _resolve_ids(short.split("、", 1)[0].strip(), index)
+        tag = f"@图{n} {raw}"
+        if not ids:
+            result["unresolved"].append(f"{tag}（未匹配资产）")
+            continue
+        if len(ids) != 1 or ids & index["duplicate_ids"]:
+            detail = "、".join(sorted(ids))
+            result["unresolved"].append(f"{tag}（名称、别名或 ID 冲突，候选 ID：{detail}）")
+            continue
+        eid = next(iter(ids))
+        ent = index["by_id"][eid]
+        if not ent["path"]:
+            result["unresolved"].append(f"{tag}（资产未绑定图片路径）")
+            continue
+        path_key = ntpath.normcase(ntpath.normpath(ent["path"]))
+        if path_key in seen_paths:
+            # 删除重复标签会移动后续 @图 序号，无法安全地局部去重。
+            result["unresolved"].append(f"{tag} 与 {seen_paths[path_key]} 指向同一张图片")
+            continue
+        seen_paths[path_key] = tag
+        resolved.append((kind, ent, n))
+
+    if result["unresolved"]:
+        return skip("参考图无法唯一对齐：" + "；".join(result["unresolved"]))
+    for kind, ent, n in resolved:
+        result[f"{kind}_ids"].append(ent["id"])
+        result["ref_items"].append({"path": ent["path"], "media_type": "image"})
+        result["tag_summary"].append(f"@图{n} {ent['name']}")
+    return result
 
 
 def check_app_and_api_state(proj_dir: str) -> dict:
@@ -572,7 +561,7 @@ def process_project(
                     if active_prompt:
                         parsed = parse_prompt_ref_tags(active_prompt, entities)
                         if not parsed["ok"]:
-                            if parsed["has_header"] or "@图" in active_prompt:
+                            if parsed["has_header"] or _TAG.search(active_prompt):
                                 unresolved_warnings.append({
                                     "shot_no": active_idx,
                                     "unique_name": k_clean,

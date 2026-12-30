@@ -7,7 +7,7 @@ description: 映画纪年（字字动画）工程后处理子技能：按提示�
 
 本子技能专门解决「映画纪年 / 字字动画」在执行完「角色匹配」与「提示词推理（如墨迹-即梦2.5提示词）」后常见的三大工程痛点：
 1. **参考图顺序错位**：「参考项」面板按 `reference_items` 列表顺序从 `@图1` 编号（默认沿用资产库固定顺序），而推理提示词按出场主次重编了 `@图1..@图N`，导致生视频/生图时张冠李戴；
-2. **多余卡片挤占编号**：「角色匹配」把仅电话发声角色、同一人物的其他时期造型卡、未入画道具/场景一并塞入参考项，或混入相对/绝对路径重复卡片，挤占 `@图` 序号；
+2. **多余卡片挤占编号（尤其是保卡绑音的「纯声音不出镜角色」防误绑）**：映画纪年强制要求全程不出镜的纯声音角色（仅电话、群消息配音、画外音、广播发声）也必须在 `characters.json` 中保留独立角色卡才能绑定配音音色，导致软件执行「角色匹配」时常将仅电话/纯声音发声角色、同一人物的其他时期造型卡、未入画道具/场景一并塞入分镜参考项，或混入相对/绝对路径重复卡片，挤占 `@图` 序号（执行本工具后，会按正片提示词实际 `@图1..@图N` 自动剥离分镜内误绑的纯声音角色参考图，同时完整保留其在全局角色库中的卡片以维持配音音色绑定不断链）；
 3. **转场字卡冗余算力消耗**：纯 `画面文字【……】。` 转场分镜残留了推理提示词、参考图与时长缓存，批量生成时白跑算力。
 
 ---
@@ -17,8 +17,8 @@ description: 映画纪年（字字动画）工程后处理子技能：按提示�
 1. **方向锁死：重排参考图卡片去对齐提示词**
    - 严格以正片分镜 `video_prompt`（若为空则回退读取 `prompt`）表头 `角色：/ 场景：/ 物品：` 中的 `@图1 → @图2 → … → @图N` 为唯一权威基准；
    - 按 `@图1..@图N` 顺序重排 `reference_items`、`selected_character_ids`、`selected_locations`、`selected_items`，**绝不篡改用户已确认的正片提示词文本**；
-   - 所有未在提示词表头绑定 `@图` 的多余角色、场景、物品全部移出勾选与 `reference_items`；
-   - **统一规范化为工程内完整 Windows 绝对路径防翻倍**：映画纪年保存工程时按绝对路径比对 `reference_items`，写入 `reference_items` 时统一规范化为工程目录下的完整绝对路径（`E:\...\character_images\character_X.png`），可 100% 避免软件将原本为相对路径的资产自动追加成双倍重复参考卡。
+   - 仅在全部图号连续、可解析、指向唯一且不重复时，才移出未绑定的多余勾选和参考图。正片无图号、标签残缺、同名或别名歧义、同一路径占多个图号时，保留整镜原参考图和勾选并告警。紧接名称的图号和顿号分隔标签也要完整核对。
+   - **统一规范化为工程内完整 Windows 绝对路径防翻倍**：映画纪年保存工程时按绝对路径比对 `reference_items`，写入 `reference_items` 时统一规范化为工程目录下的完整绝对路径（`E:\...\character_images\character_X.png`），减少因相对路径写法不同产生的重复项。路径规范化不比较图片内容。
 2. **异常告警不乱删**
    - 若某镜提示词中的 `@图N  某名称` 在三大资产库（`name` + `alias`）中均找不到对应项，或 `@图` 编号断号跳号，脚本必须将该镜记入 `unresolved_warnings` 详细上报镜号与未命中名称，并**跳过该镜、保留原参考图不动**。
 3. **转场字卡精准清空（正片零误伤）**
@@ -40,13 +40,13 @@ description: 映画纪年（字字动画）工程后处理子技能：按提示�
 ### 1. 先扫描检测（只读预览，不改任何文件）
 当用户想先查看有哪些分镜错位、有哪些转场待清理，或首次检查工程时运行：
 ```powershell
-& "C:\Users\25489\AppData\Local\Python\bin\python.exe" "C:\Users\25489\.gemini\config\plugins\novel-to-screenplay\skills\yinghua-project-cleaner\scripts\clean_yinghua_project.py" --project "<工程目录路径或作品名>" --mode check
+py -3 -X utf8 "<本技能目录>/scripts/clean_yinghua_project.py" --project "<工程目录路径或作品名>" --mode check
 ```
 
 ### 2. 一键修复（重排参考图对齐提示词 + 清空转场提示词与参考图）
 当用户明确指令“对齐参考图 / 清空转场 / 直接改工程”时运行：
 ```powershell
-& "C:\Users\25489\AppData\Local\Python\bin\python.exe" "C:\Users\25489\.gemini\config\plugins\novel-to-screenplay\skills\yinghua-project-cleaner\scripts\clean_yinghua_project.py" --project "<工程目录路径或作品名>" --mode fix
+py -3 -X utf8 "<本技能目录>/scripts/clean_yinghua_project.py" --project "<工程目录路径或作品名>" --mode fix
 ```
 
 ### 3. 可选精细控制参数
